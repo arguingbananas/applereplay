@@ -1,0 +1,122 @@
+#!/bin/sh
+# Runs on the Apple TV, as root, for tests/perf.sh: linapple's speed on saved
+# scenes, the same emulated frames every time.
+#   perf-box setup                 put the scene switch in place
+#   perf-box scene NAME SKIP N     run one scene, print a RESULT line
+#   perf-box restore               back to the kiosk as the image has it
+# The switch is a bind mount over /usr/local/bin/linapple-sdl2 of a wrapper
+# that starts a copy of the real binary (in a RAM filesystem at /run/perf,
+# under the same name, so
+# pgrep -x and the kiosk still find it) from /run/perf/current's saved state.
+# /run is in RAM, so a reboot undoes all of it even if this is interrupted.
+# Scenes (NAME.aws, and NAME.hdv if the state needs its own game disk; else
+# the image's) are in /var/tmp/perf/scenes.
+set -eu
+R=/run/perf
+S=/var/tmp/perf
+BIN=/usr/local/bin/linapple-sdl2
+T=/sys/kernel/tracing
+P=perfbox/frame
+
+running() { pgrep -x linapple-sdl2 | head -1; }
+# Wait until a linapple other than $1 runs (the kiosk restarts it), up to 30 s.
+wait_new() {
+    i=0
+    while [ $i -lt 300 ]; do
+        p=$(running || true)
+        [ -n "$p" ] && [ "$p" != "${1:-}" ] && { echo "$p"; return 0; }
+        sleep 0.1; i=$((i + 1))
+    done
+    echo "linapple didn't start again" >&2; return 1
+}
+
+case ${1:-} in
+setup)
+    findmnt "$BIN" >/dev/null && { echo "already set up (perf-box restore first)" >&2; exit 1; }
+    # /run is noexec, so the wrapper and the copy get a RAM filesystem of their
+    # own that allows running programs; it too is gone at the next boot.
+    mkdir -p $R "$S"
+    mount -t tmpfs -o size=16m,mode=755 perf $R
+    mkdir -p $R/bin
+    cp "$BIN" $R/bin/linapple-sdl2
+    cat > $R/wrapper <<'EOF'
+#!/bin/sh
+# tests/perf.sh's stand-in for linapple-sdl2 (bind-mounted; gone at reboot).
+if [ -f /run/perf/current ]; then
+    . /run/perf/current
+    exec /run/perf/bin/linapple-sdl2 --config "$HOME/.config/linapple/linapple.conf" \
+        --hd1 /var/tmp/perf/disk.hdv --snapshot "$SNAP"
+fi
+exec /run/perf/bin/linapple-sdl2 "$@"
+EOF
+    chmod 755 $R/wrapper
+    mount --bind $R/wrapper "$BIN"
+    echo "set up: $(sha256sum < $R/bin/linapple-sdl2 | cut -c1-12)"
+    ;;
+scene)
+    name=$2 skip=$3 n=$4
+    [ -f "$S/scenes/$name.aws" ] || { echo "no scene $name" >&2; exit 1; }
+    disk=$S/scenes/$name.hdv
+    [ -f "$disk" ] || disk=$S/scenes/original.hdv
+    cp "$disk" $S/disk.hdv
+    chown apple: $S/disk.hdv
+    echo "SNAP=$S/scenes/$name.aws" > $R/current
+    sync
+    old=$(running || true)
+    pkill -x linapple-sdl2 || true
+    pid=$(wait_new "$old")
+    # A uprobe on draw_frame_window of the copy that runs; one frame each.
+    sym=$(nm -C $R/bin/linapple-sdl2 | sed -n 's/^\([0-9a-f]*\) T draw_frame_window()$/\1/p' | head -1)
+    seg=$(readelf -lW $R/bin/linapple-sdl2 | awk '$1 == "LOAD" && / E / {print $3, $2; exit}')
+    off=$(printf '0x%x' $((0x$sym - ${seg% *} + ${seg#* })))
+    cleanup() {
+        { echo 0 > $T/events/$P/enable; } 2>/dev/null || true
+        { echo "-:$P" >> $T/uprobe_events; } 2>/dev/null || true
+        kill -CONT "$pid" 2>/dev/null || true
+    }
+    cleanup; trap cleanup EXIT INT TERM
+    echo "p:$P $R/bin/linapple-sdl2:$off" >> $T/uprobe_events
+    echo > $T/trace
+    echo 1 > $T/events/$P/enable
+    # Frames skip+1 .. skip+n: their times, the CPU's idle share between the
+    # first and the last, then the emulator stopped for a screenshot.
+    shot=$R/$name.png
+    out=$(timeout 600 cat $T/trace_pipe | awk -v skip="$skip" -v n="$n" -v pid="$pid" -v shot="$shot" '
+        function idle(   l, f) {
+            while ((getline l < "/proc/stat") > 0) if (l ~ /^cpu /) break
+            close("/proc/stat"); split(l, f, " ")
+            return (f[2]+f[3]+f[4]+f[5]+f[6]+f[7]+f[8]) " " (f[5]+f[6])
+        }
+        /frame:/ {
+            for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+:$/) { t = substr($i, 1, length($i) - 1); break }
+            c++
+            if (c == skip) { t0 = t; c0 = idle() }
+            if (c == skip + n) {
+                # Stopped for the screenshot, then resumed here: the frames
+                # it draws again are what lets cat (and so this pipeline) end.
+                system("kill -STOP " pid); c1 = idle()
+                system("DISPLAY=:0 XAUTHORITY=/home/apple/.Xauthority import -window root " shot " 2>/dev/null; kill -CONT " pid)
+                split(c0, a, " "); split(c1, b, " ")
+                printf "%.2f %.1f\n", n / (t - t0), 100 * (b[2] - a[2]) / (b[1] - a[1])
+                exit
+            }
+        }' || true)
+    cleanup
+    [ -n "$out" ] || { echo "no timing for $name" >&2; exit 1; }
+    echo "RESULT $name $n ${out% *} ${out#* } $(md5sum < "$shot" | cut -c1-12)"
+    ;;
+restore)
+    rm -f $R/current
+    if findmnt "$BIN" >/dev/null; then umount "$BIN"; fi
+    old=$(running || true)
+    # A stopped linapple (an interrupted scene) ignores TERM until resumed.
+    pkill -CONT -x linapple-sdl2 || true
+    pkill -x linapple-sdl2 || true
+    wait_new "$old" >/dev/null
+    if findmnt $R >/dev/null; then umount $R; fi
+    rmdir $R 2>/dev/null || true
+    echo "restored: $(sha256sum < "$BIN" | cut -c1-12), kiosk running"
+    ;;
+*)
+    sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
