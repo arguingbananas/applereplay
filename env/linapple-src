@@ -1,0 +1,36 @@
+#!/bin/sh
+# Put linapple's source in out/src/linapple as the image builds it: build.sh's
+# pinned commit (or REF), plus patches/ in order. Used by build.sh and
+# tools/update-box, so both build the same thing.
+#   env/linapple-src [REF]
+#   env/linapple-src describe   print the pin and patches as /etc/applereplay-release
+#                               names them (LINAPPLE_REF, LINAPPLE_PATCHES), without
+#                               touching out/src/linapple
+set -eu
+ENV=$(cd "$(dirname "$0")" && pwd)
+PROJECT=$(dirname "$ENV")
+SRC=$PROJECT/out/src/linapple
+REPO=https://github.com/linappleii/linapple
+if [ "${1:-}" = describe ]; then
+    # LINAPPLE_REF in the environment overrides the pin, as it does for build.sh.
+    echo "LINAPPLE_REF=${LINAPPLE_REF:-$(sed -n 's/^LINAPPLE_REF=\${LINAPPLE_REF:-\(.*\)}$/\1/p' "$PROJECT/build.sh")}"
+    # Each patch with the first 12 hex digits of its SHA-256, so an edited one shows.
+    patches=$(cd "$PROJECT/patches" && for p in linapple-*.patch; do
+        printf '%s:%s ' "$p" "$(sha256sum < "$p" | cut -c1-12)"
+    done)
+    echo "LINAPPLE_PATCHES=\"${patches% }\""
+    exit 0
+fi
+REF=${1:-$(sed -n 's/^LINAPPLE_REF=\${LINAPPLE_REF:-\(.*\)}$/\1/p' "$PROJECT/build.sh")}
+[ -n "$REF" ] || { echo "env/linapple-src: no pinned commit in build.sh" >&2; exit 1; }
+
+mkdir -p "$PROJECT/out/src"
+if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" != "$REF" ]; then
+    rm -rf "$SRC"
+    git init -q "$SRC"
+    git -C "$SRC" fetch -q --depth 1 "$REPO" "$REF"
+    git -C "$SRC" checkout -q FETCH_HEAD
+fi
+git -C "$SRC" reset -q --hard
+git -C "$SRC" clean -qfdx
+for p in "$PROJECT"/patches/linapple-*.patch; do git -C "$SRC" apply "$p"; done

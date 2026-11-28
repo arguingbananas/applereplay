@@ -3,6 +3,7 @@
 # (out/rootfs.tar: Debian 12, i386) that x86_64 CPUs run natively.
 #   env/devroot init             unpack out/rootfs.tar (again after ./build.sh)
 #   env/devroot build            build linapple-sdl2 from out/src/linapple
+#                                (DEVROOT_FRONTEND=sdl1: linapple-sdl1, the fbcon fallback)
 #   env/devroot install [host]   copy it to the box and restart the kiosk
 #   env/devroot run [cmd...]     run a command inside (default: bash)
 # Edits go in out/src/linapple. ./build.sh resets that tree to upstream plus
@@ -14,12 +15,14 @@ PROJECT=$(dirname "$ENV")
 OUT=$PROJECT/out
 # Overridable so tests can work in a scratch directory.
 ROOT=${DEVROOT:-$OUT/devroot}
-BUILD=${DEVROOT_BUILD:-$OUT/devbuild/sdl2}
+FRONTEND=${DEVROOT_FRONTEND:-sdl2}
+case $FRONTEND in sdl1 | sdl2) ;; *) echo "env/devroot: DEVROOT_FRONTEND is sdl1 or sdl2" >&2; exit 1 ;; esac
+BUILD=${DEVROOT_BUILD:-$OUT/devbuild/$FRONTEND}
 SRC=${DEVROOT_SRC:-$OUT/src/linapple}
 TARBALL=${DEVROOT_TARBALL:-$OUT/rootfs.tar}
 # Inside, the same paths as the image build, so the binary matches the image's.
 IN_SRC=/usr/local/src/linapple
-IN_BUILD=$IN_SRC/build-sdl2
+IN_BUILD=$IN_SRC/build-$FRONTEND
 
 die() { echo "env/devroot: $*" >&2; exit 1; }
 
@@ -69,7 +72,7 @@ build)
     # The same configuration as hooks/customize.sh.
     run sh -euc "
         [ -f $IN_BUILD/CMakeCache.txt ] ||
-            cmake -S . -B $IN_BUILD -DFRONTEND=sdl2 -DBUILD_TESTING=OFF -DENABLE_FTP=OFF \
+            cmake -S . -B $IN_BUILD -DFRONTEND=$FRONTEND -DBUILD_TESTING=OFF -DENABLE_FTP=OFF \
                 -DCMAKE_BUILD_TYPE=Release -DENABLE_STRICT_WARNINGS=OFF >/dev/null
         cmake --build $IN_BUILD -j$(nproc)
         if ldd $IN_BUILD/linapple | grep 'not found'; then exit 1; fi

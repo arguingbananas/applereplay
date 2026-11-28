@@ -9,7 +9,6 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$HERE/out
 SUITE=bookworm
-LINAPPLE_REPO=https://github.com/linappleii/linapple
 LINAPPLE_REF=${LINAPPLE_REF:-0dd044286ff35d30430d41814c92881f3cd69913}
 
 PACKAGES="
@@ -40,16 +39,8 @@ mkdir -p "$OUT/ssh" "$OUT/src" "$OUT/boot" "$OUT/hostkeys/etc/ssh"
     ssh-keygen -q -t ed25519 -N '' -C totalreplay -f "$OUT/ssh/totalreplay_ed25519"
 ssh-keygen -A -f "$OUT/hostkeys"
 
-if [ "$(git -C "$OUT/src/linapple" rev-parse HEAD 2>/dev/null)" != "$LINAPPLE_REF" ]; then
-    rm -rf "$OUT/src/linapple"
-    git init -q "$OUT/src/linapple"
-    git -C "$OUT/src/linapple" fetch -q --depth 1 "$LINAPPLE_REPO" "$LINAPPLE_REF"
-    git -C "$OUT/src/linapple" checkout -q FETCH_HEAD
-fi
-# Upstream only builds on 64-bit; patches/ makes it build for i386.
-git -C "$OUT/src/linapple" reset -q --hard
-git -C "$OUT/src/linapple" clean -qfdx
-for p in "$HERE"/patches/linapple-*.patch; do git -C "$OUT/src/linapple" apply "$p"; done
+# The pinned commit plus patches/, the same way tools/update-box gets it.
+"$HERE/env/linapple-src" "$LINAPPLE_REF"
 
 # What this image is, for /etc/applereplay-release (hooks/customize.sh adds the
 # kernel and linapple's binaries): this repo's commit, "-dirty" when tracked
@@ -63,15 +54,11 @@ if ! git -C "$HERE" diff --quiet HEAD -- 2>/dev/null; then
     commit=$commit-dirty
     tree=$tree-dirty
 fi
-patches=$(cd "$HERE/patches" && for p in linapple-*.patch; do
-    printf '%s:%s ' "$p" "$(sha256sum < "$p" | cut -c1-12)"
-done)
 {
     echo "APPLEREPLAY_COMMIT=$commit"
     echo "APPLEREPLAY_TREE=$tree"
     echo "APPLEREPLAY_BUILT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo "LINAPPLE_REF=$LINAPPLE_REF"
-    echo "LINAPPLE_PATCHES=\"${patches% }\""
+    LINAPPLE_REF=$LINAPPLE_REF "$HERE/env/linapple-src" describe
 } > "$OUT/release"
 
 # mmdebstrap unpacks the whole system under $TMPDIR. On a disk dpkg syncs every
