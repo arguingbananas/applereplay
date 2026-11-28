@@ -4,18 +4,29 @@
 #   tools/update-box status [host]     what the box runs, against the repo
 #   tools/update-box linapple [host]   build the repo's linapple (pin plus
 #                                      patches/) in the devroot and install it
-#   tools/update-box rollback [host]   put back what the last update replaced
+#   tools/update-box rollback [host]   put back what the last linapple update
+#                                      replaced
+#   tools/update-box packages --check [host]
+#                                      what Debian has for the box, and the
+#                                      vulnerabilities it lacks fixes for
+#   tools/update-box packages [host]   upgrade the box's Debian packages,
+#                                      except the kernel (it boots the one in
+#                                      mach_kernel: a new kernel needs a new stick)
 # host defaults to apple@applereplay.local. The box's /etc/applereplay-release
-# is kept true: an update rewrites its linapple lines and adds
-# LINAPPLE_UPDATED; the previous binaries and release file are kept in
-# /usr/local/lib/totalreplay/previous for rollback.
+# is kept true: a linapple update rewrites its linapple lines and adds
+# LINAPPLE_UPDATED (the previous binaries and release file are kept in
+# /usr/local/lib/totalreplay/previous for rollback); a package upgrade adds
+# PACKAGES_UPDATED.
 set -eu
 
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 PROJECT=$(dirname "$TOOLS")
 OUT=$PROJECT/out
 cmd=${1:-}
-host=${2:-apple@applereplay.local}
+[ $# -gt 0 ] && shift
+check_only=
+if [ "$cmd" = packages ] && [ "${1:-}" = --check ]; then check_only=1; shift; fi
+host=${1:-apple@applereplay.local}
 PREV=/usr/local/lib/totalreplay/previous
 
 die() { echo "update-box: $*" >&2; exit 1; }
@@ -52,7 +63,9 @@ status() {
         echo "  repo: $(echo "$want" | val LINAPPLE_REF | cut -c1-12) $(echo "$want" | val LINAPPLE_PATCHES)"
         echo "  -> tools/update-box linapple"
     fi
-    echo "Anything else that differs from the repo (kernel, overlay/, packages) still needs a new stick."
+    pk=$(echo "$rel" | val PACKAGES_UPDATED)
+    [ -z "$pk" ] || echo "packages: last upgraded $pk"
+    echo "Debian packages: tools/update-box packages --check. The kernel and overlay/ still need a new stick."
 }
 
 linapple() {
@@ -127,9 +140,64 @@ wait_running() {
     die "linapple didn't come back within 30 s; check: journalctl -t linapple -b"
 }
 
+# The box's Debian packages. The kernel packages are held: the box boots the
+# kernel built into mach_kernel, so an upgraded kernel package would not run,
+# and an update within the same ABI would replace the running kernel's
+# modules under it. Kernel fixes come with a new stick (NOTES, Kernel).
+packages() {
+    box true || die "can't reach $host"
+    box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
+    echo "Fetching Debian's package lists on the box..."
+    box 'sudo apt-get update -qq' >/dev/null
+    # Installed kernel packages, held already ("hold ok installed") or not.
+    box 'k=$(dpkg-query -W -f "\${Package} \${Status}\n" "linux-image-*" | sed -n "s/ \(install\|hold\) ok installed\$//p")
+        [ -n "$k" ] || { echo "no installed kernel package found" >&2; exit 1; }
+        sudo apt-mark hold $k >/dev/null; echo "kernel packages held: $(apt-mark showhold | tr "\n" " ")"' ||
+        die "couldn't hold the kernel packages; not upgrading"
+    plan=$(box 'apt-get -s upgrade --with-new-pkgs 2>/dev/null' | sed -n 's/^Inst \([^ ]*\) .*(\([^ ]*\) .*/\1 \2/p')
+    n=$(echo "$plan" | grep -c . || true)
+    box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
+    echo "Fixed vulnerabilities the box lacks now:"
+    "$PROJECT/env/vuln-check" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
+    if [ "$n" -eq 0 ]; then
+        echo "packages: up to date (nothing to upgrade but the held kernel)"
+        return 0
+    fi
+    echo "packages: $n to upgrade:"
+    echo "$plan" | sed 's/^/  /'
+    [ -z "$check_only" ] || { echo "  -> tools/update-box packages"; return 0; }
+
+    echo "Upgrading (the game slows down while dpkg works)..."
+    when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    box "set -eu
+        sudo DEBIAN_FRONTEND=noninteractive apt-get -y -q -o Dpkg::Options::=--force-confold \
+            upgrade --with-new-pkgs > /tmp/update-box-apt.log 2>&1 ||
+            { tail -20 /tmp/update-box-apt.log >&2; exit 1; }
+        sudo apt-get clean
+        grep -v '^PACKAGES_UPDATED=' /etc/applereplay-release > /tmp/release-new
+        echo 'PACKAGES_UPDATED=\"$when: $n upgraded by tools/update-box\"' >> /tmp/release-new
+        sudo install -m 644 /tmp/release-new /etc/applereplay-release
+        rm -f /tmp/release-new
+        if ldd /usr/local/bin/linapple-sdl2 /usr/local/bin/linapple-sdl1 | grep 'not found'; then
+            echo 'linapple is missing libraries after the upgrade' >&2; exit 1
+        fi
+        sudo pkill -x linapple-sdl2 || true"
+    wait_running
+    box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
+    echo "Fixed vulnerabilities the box still lacks:"
+    "$PROJECT/env/vuln-check" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
+    # Running programs keep the old libraries until they restart; the kiosk
+    # has, but X, systemd and the services only do at the next boot.
+    if echo "$plan" | grep -q -E '^(libc6|libc-bin|systemd|libsystemd0|udev|dbus|openssh-server|libssl3|xserver-xorg-core|libsdl2-2.0-0) '; then
+        echo "A reboot is advisable (libc, systemd, OpenSSH, OpenSSL, X or SDL was upgraded): ssh in and run sudo reboot"
+    fi
+    echo "Upgraded $n packages on $host"
+}
+
 case $cmd in
 status) status ;;
 linapple) linapple ;;
 rollback) rollback ;;
-*) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 2 ;;
+packages) packages ;;
+*) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
