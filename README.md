@@ -128,6 +128,7 @@ Settings, as environment variables:
 | `ROOT_SIZE_MIB` | `mkimage.sh`: size of the root partition | 6144 |
 | `TEST_BOX` | `tests/run`: `1` also tests a running Apple TV over SSH | unset |
 | `TEST_HOST` | `tests/run`: the Apple TV's SSH address | `apple@applereplay.local` |
+| `TEST_PERF` | `tests/run`: `1` (with `TEST_BOX=1`) also measures linapple's speed on saved scenes, taking over the TV for about 5 minutes; `record` stores new reference screenshots | unset |
 
 `env/devroot` also reads `DEVROOT`, `DEVROOT_SRC`, `DEVROOT_BUILD` and
 `DEVROOT_TARBALL`, so the tests can point it at a scratch directory. Their

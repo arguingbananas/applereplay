@@ -1,5 +1,5 @@
 # Health of the running Apple TV, over SSH. Only with TEST_BOX=1; it only
-# reads (plus ~20 s of `sudo fps`), so a game in progress keeps running.
+# reads (plus 60 s of `sudo fps`), so a game in progress keeps running.
 [ "${TEST_BOX:-}" = 1 ] || skip "the Apple TV (set TEST_BOX=1)"
 
 # TEST_BOX=1 asks for the box, so an unreachable one is a failure, not a skip.
@@ -101,16 +101,19 @@ fi
 check "HDMI audio is streaming with digital out on, in stereo" sh -c "
     grep -qx 'stream state: RUNNING' '$B' && grep -qx 'dig1 0x1' '$B' && grep -qx 'chans 0x1' '$B'"
 
-# Judged by the median second, not the mean: Total Replay's attract mode has
-# brief dips (full-screen transitions at 56-57 fps, disk loads, and one mean
-# of 53.2 over 20 s that is still unexplained; see docs/NOTES.md), while the
-# regressions seen so far lasted: 11 and 38 fps all the time, 52-54 through
-# minutes of attract mode. A dip shorter than 15 s can't move the median. The lowest
-# second is shown so a dip stays visible; the counts stay in out/test/fps.txt.
-box 'sudo fps -s 30' > "$SCRATCH/fps.txt" 2>&1
+# A health check of the box as it runs, on whatever attract mode shows: judged
+# by the median second over 60 s, not the mean. Attract mode has heavy scenes
+# (about 1 second in 10 under 45 fps, CPU-bound) and disk loads that are slower
+# with cold caches (after a boot, or the ext4 check below in an earlier run),
+# while the regressions seen so far lasted: 11 and 38 fps all the time, 52-54
+# through minutes of attract mode. A 30 s window once landed on a heavy
+# stretch (median 55); 60 s makes that much less likely. For linapple's speed
+# itself, on the same frames every time, see tests/perf.sh. The lowest second
+# is shown so a dip stays visible; the counts stay in out/test/fps.txt.
+box 'sudo fps -s 60' > "$SCRATCH/fps.txt" 2>&1
 median=$(sed -n 's/^Per second: median \([0-9]*\), lowest \([0-9]*\) .*/\1/p' "$SCRATCH/fps.txt")
 lowest=$(sed -n 's/^Per second: median \([0-9]*\), lowest \([0-9]*\) .*/\2/p' "$SCRATCH/fps.txt")
-check "linapple's median second over 30 s has 58 frames or more (median ${median:-?}, lowest ${lowest:-?})" \
+check "linapple's median second over 60 s has 58 frames or more (median ${median:-?}, lowest ${lowest:-?})" \
     sh -c "[ '${median:-0}' -ge 58 ] || { cat '$SCRATCH/fps.txt'; exit 1; }"
 
 # Last, because on a kernel with the bug it freezes the box until it is
