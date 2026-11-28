@@ -1,11 +1,16 @@
 # tools/update-box and env/linapple-src: usage, the pin-and-patches line the
-# release file uses, and with TEST_BOX=1 a read-only status of the box. (A
-# real update and rollback on the box is checked by hand; see docs/NOTES.md.)
+# release file uses, and with TEST_BOX=1 a read-only status of the box. (Real
+# updates, a rollback and a package upgrade on the box are checked by hand;
+# see docs/NOTES.md. packages --check isn't run here: it refreshes apt's lists
+# and holds the kernel packages on the box, and box tests only read.)
 U=$PROJECT/tools/update-box
 D=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe)
 
-check "update-box without a command prints its usage and exits 2" sh -c "
-    '$U' > '$SCRATCH/usage.txt' 2>&1; [ \$? -eq 2 ] && grep -q 'update-box rollback' '$SCRATCH/usage.txt'"
+check "update-box without a command prints its usage, every command in it, and exits 2" sh -c "
+    '$U' > '$SCRATCH/usage.txt' 2>&1; [ \$? -eq 2 ] &&
+    for c in status linapple rollback 'packages --check' 'packages \[host\]' PACKAGES_UPDATED; do
+        grep -q \"\$c\" '$SCRATCH/usage.txt' || { echo \"usage lacks \$c\"; exit 1; }
+    done"
 check "linapple-src describe gives build.sh's pin and every patch with a 12-digit SHA-256" sh -c "
     [ \"\$(echo '$D' | sed -n 's/^LINAPPLE_REF=//p')\" = \"\$(sed -n 's/^LINAPPLE_REF=\${LINAPPLE_REF:-\(.*\)}\$/\1/p' '$PROJECT/build.sh')\" ] &&
     [ \"\$(echo '$D' | sed -n 's/^LINAPPLE_PATCHES=//p' | tr -d '\"' | wc -w)\" = \"\$(ls '$PROJECT'/patches/linapple-*.patch | wc -l)\" ] &&

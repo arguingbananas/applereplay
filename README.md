@@ -110,8 +110,9 @@ To bring a box that's already running up to date without rewriting its stick
 (which would lose Total Replay's saves), use `tools/update-box`: `status` shows
 what the box runs against this checkout, `linapple` builds and installs this
 checkout's linapple (its pinned commit plus `patches/`), and `rollback` undoes
-the last update. Changes to the kernel, `overlay/` or Debian packages still need
-a new stick.
+the last update, and `packages` upgrades its Debian packages (`packages --check`
+first shows what it would upgrade, and the security fixes the box lacks).
+Changes to the kernel or `overlay/` still need a new stick.
 
 `build.sh` makes an SSH key for you in `out/ssh/` and the box's host keys in
 `out/hostkeys/`; both survive rebuilds. Keep `out/` private, and don't pass
