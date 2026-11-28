@@ -51,11 +51,11 @@ check "it runs the kernel the release file names ($(sed -n 's/^uname //p' "$B"))
     sh -c "[ -n '$(rel KERNEL)' ] && grep -qx 'uname $(rel KERNEL)' '$B'"
 check "its linapple binaries are the ones built into the image (not replaced since, e.g. by env/devroot install)" sh -c "
     grep -qx 'sum_SDL2 $(rel LINAPPLE_SDL2_SHA256)' '$B' && grep -qx 'sum_SDL1 $(rel LINAPPLE_SDL1_SHA256)' '$B'"
-repo_ref=$(sed -n 's/^LINAPPLE_REF=\${LINAPPLE_REF:-\(.*\)}$/\1/p' "$PROJECT/build.sh")
-repo_patches=$(cd "$PROJECT/patches" && for p in linapple-*.patch; do
-    printf '%s:%s ' "$p" "$(sha256sum < "$p" | cut -c1-12)"; done)
+# The repo's pin and patches, worded as the release file words them.
+repo_ref=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe | sed -n 's/^LINAPPLE_REF=//p')
+repo_patches=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe | sed -n 's/^LINAPPLE_PATCHES=//p' | tr -d '"')
 check "its linapple is the repo's: build.sh's pin and patches/ as they are now (else rebuild and rewrite the stick)" \
-    sh -c "[ '$(rel LINAPPLE_REF)' = '$repo_ref' ] && [ '$(rel LINAPPLE_PATCHES)' = '${repo_patches% }' ]"
+    sh -c "[ '$(rel LINAPPLE_REF)' = '$repo_ref' ] && [ '$(rel LINAPPLE_PATCHES)' = '$repo_patches' ]"
 # After a boot avahi once renamed the box applereplay-2.local (docs/NOTES.md).
 check "it answers to applereplay.local ($(sed -n 's/^mdns //p' "$B"))" has 'mdns s "applereplay.local"'
 # The Apple TV's own hard disk stays as Apple left it (docs/NOTES.md).

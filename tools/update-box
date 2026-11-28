@@ -1,0 +1,135 @@
+#!/bin/sh
+# Bring a running box up to date without rewriting its stick. Runs on the
+# build host, over SSH (out/ssh's key).
+#   tools/update-box status [host]     what the box runs, against the repo
+#   tools/update-box linapple [host]   build the repo's linapple (pin plus
+#                                      patches/) in the devroot and install it
+#   tools/update-box rollback [host]   put back what the last update replaced
+# host defaults to apple@applereplay.local. The box's /etc/applereplay-release
+# is kept true: an update rewrites its linapple lines and adds
+# LINAPPLE_UPDATED; the previous binaries and release file are kept in
+# /usr/local/lib/totalreplay/previous for rollback.
+set -eu
+
+TOOLS=$(cd "$(dirname "$0")" && pwd)
+PROJECT=$(dirname "$TOOLS")
+OUT=$PROJECT/out
+cmd=${1:-}
+host=${2:-apple@applereplay.local}
+PREV=/usr/local/lib/totalreplay/previous
+
+die() { echo "update-box: $*" >&2; exit 1; }
+[ -f "$OUT/ssh/totalreplay_ed25519" ] || die "no out/ssh/totalreplay_ed25519 (the box's key; made by ./build.sh)"
+# Fail in seconds, not minutes, if the box is off or stops answering.
+box() {
+    ssh -i "$OUT/ssh/totalreplay_ed25519" -o ConnectTimeout=10 -o ServerAliveInterval=5 \
+        -o ServerAliveCountMax=3 -o BatchMode=yes "$host" "$@"
+}
+
+# One value from a release file on stdin.
+val() { sed -n "s/^$1=//p" | tr -d '"'; }
+
+status() {
+    rel=$(box cat /etc/applereplay-release 2>/dev/null) ||
+        die "$host has no /etc/applereplay-release (an image from before 2026-11-28: rewrite its stick)"
+    want=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe)
+    tree=$(git -C "$PROJECT" rev-parse --short=12 'HEAD^{tree}')
+    btree=$(echo "$rel" | val APPLEREPLAY_TREE)
+    echo "box:  image from tree ${btree:-(not recorded)} (commit $(echo "$rel" | val APPLEREPLAY_COMMIT)), built $(echo "$rel" | val APPLEREPLAY_BUILT)"
+    echo "      kernel $(echo "$rel" | val KERNEL) (Debian $(echo "$rel" | val KERNEL_DEBIAN))"
+    updated=$(echo "$rel" | val LINAPPLE_UPDATED)
+    [ -z "$updated" ] || echo "      linapple updated since: $updated"
+    echo "repo: tree $tree (commit $(git -C "$PROJECT" rev-parse --short=12 HEAD))"
+    linapple_ok=yes
+    for k in LINAPPLE_REF LINAPPLE_PATCHES; do
+        [ "$(echo "$rel" | val $k)" = "$(echo "$want" | val $k)" ] || linapple_ok=no
+    done
+    if [ $linapple_ok = yes ]; then
+        echo "linapple: up to date ($(echo "$want" | val LINAPPLE_REF | cut -c1-12), $(echo "$want" | val LINAPPLE_PATCHES))"
+    else
+        echo "linapple: OUT OF DATE"
+        echo "  box:  $(echo "$rel" | val LINAPPLE_REF | cut -c1-12) $(echo "$rel" | val LINAPPLE_PATCHES)"
+        echo "  repo: $(echo "$want" | val LINAPPLE_REF | cut -c1-12) $(echo "$want" | val LINAPPLE_PATCHES)"
+        echo "  -> tools/update-box linapple"
+    fi
+    echo "Anything else that differs from the repo (kernel, overlay/, packages) still needs a new stick."
+}
+
+linapple() {
+    box true || die "can't reach $host"
+    box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
+    "$PROJECT/env/linapple-src"
+    [ -x "$OUT/devroot/usr/bin/setarch" ] || "$PROJECT/env/devroot" init
+    "$PROJECT/env/devroot" build
+    DEVROOT_FRONTEND=sdl1 "$PROJECT/env/devroot" build
+    new=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe)
+    sum2=$(sha256sum < "$OUT/devbuild/sdl2/linapple" | cut -d' ' -f1)
+    sum1=$(sha256sum < "$OUT/devbuild/sdl1/linapple" | cut -d' ' -f1)
+    when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    tree=$(git -C "$PROJECT" rev-parse --short=12 'HEAD^{tree}')
+    git -C "$PROJECT" diff --quiet HEAD -- || tree=$tree-dirty
+    box 'rm -rf /tmp/update-box && mkdir /tmp/update-box'
+    box 'cat > /tmp/update-box/linapple-sdl2' < "$OUT/devbuild/sdl2/linapple"
+    box 'cat > /tmp/update-box/linapple-sdl1' < "$OUT/devbuild/sdl1/linapple"
+    {
+        echo "$new"
+        echo "LINAPPLE_SDL2_SHA256=$sum2"
+        echo "LINAPPLE_SDL1_SHA256=$sum1"
+        echo "LINAPPLE_UPDATED=\"$when from tree $tree by tools/update-box\""
+    } | box 'cat > /tmp/update-box/release-linapple'
+    # On the box, in one go: check what arrived, keep what's there now, install,
+    # rewrite the release file's linapple lines, restart the kiosk.
+    box "set -eu
+        cd /tmp/update-box
+        [ \"\$(sha256sum < linapple-sdl2 | cut -d' ' -f1)\" = $sum2 ] || { echo 'linapple-sdl2 arrived damaged' >&2; exit 1; }
+        [ \"\$(sha256sum < linapple-sdl1 | cut -d' ' -f1)\" = $sum1 ] || { echo 'linapple-sdl1 arrived damaged' >&2; exit 1; }
+        chmod 755 linapple-sdl2 linapple-sdl1
+        if ldd linapple-sdl2 linapple-sdl1 | grep 'not found'; then echo 'missing libraries on the box' >&2; exit 1; fi
+        sudo mkdir -p $PREV
+        sudo cp -p /usr/local/bin/linapple-sdl2 /usr/local/bin/linapple-sdl1 /etc/applereplay-release $PREV/
+        grep -v -E '^(LINAPPLE_REF|LINAPPLE_PATCHES|LINAPPLE_SDL2_SHA256|LINAPPLE_SDL1_SHA256|LINAPPLE_UPDATED)=' \
+            /etc/applereplay-release > release-new
+        cat release-linapple >> release-new
+        sudo install -m 755 linapple-sdl2 /usr/local/bin/linapple-sdl2
+        sudo install -m 755 linapple-sdl1 /usr/local/bin/linapple-sdl1
+        sudo install -m 644 release-new /etc/applereplay-release
+        cd / && rm -rf /tmp/update-box
+        sudo pkill -x linapple-sdl2 || true"
+    wait_running
+    echo "Updated $host's linapple to $(echo "$new" | val LINAPPLE_REF | cut -c1-12) with $(echo "$new" | val LINAPPLE_PATCHES)"
+    if [ "$host" = apple@applereplay.local ]; then
+        echo "Undo with: tools/update-box rollback"
+    else
+        echo "Undo with: tools/update-box rollback $host"
+    fi
+}
+
+rollback() {
+    box "test -f $PREV/linapple-sdl2 && test -f $PREV/applereplay-release" ||
+        die "nothing to roll back to on $host"
+    box "set -eu
+        sudo install -m 755 $PREV/linapple-sdl2 /usr/local/bin/linapple-sdl2
+        sudo install -m 755 $PREV/linapple-sdl1 /usr/local/bin/linapple-sdl1
+        sudo install -m 644 $PREV/applereplay-release /etc/applereplay-release
+        sudo rm -rf $PREV
+        sudo pkill -x linapple-sdl2 || true"
+    wait_running
+    echo "Rolled $host back to what it ran before the last update"
+}
+
+# The kiosk restarts linapple when it exits; give it up to 30 s.
+wait_running() {
+    i=0
+    while [ $i -lt 30 ]; do
+        sleep 1; i=$((i + 1))
+        box 'pgrep -x linapple-sdl2 >/dev/null' && { echo "linapple is running again (${i} s)"; return 0; }
+    done
+    die "linapple didn't come back within 30 s; check: journalctl -t linapple -b"
+}
+
+case $cmd in
+status) status ;;
+linapple) linapple ;;
+rollback) rollback ;;
+*) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

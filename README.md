@@ -106,6 +106,13 @@ To change linapple, edit `out/src/linapple` and use `env/devroot build` and
 `env/devroot install`: it builds inside a copy of the box's own system on your
 PC, in seconds, and puts the result on the box.
 
+To bring a box that's already running up to date without rewriting its stick
+(which would lose Total Replay's saves), use `tools/update-box`: `status` shows
+what the box runs against this checkout, `linapple` builds and installs this
+checkout's linapple (its pinned commit plus `patches/`), and `rollback` undoes
+the last update. Changes to the kernel, `overlay/` or Debian packages still need
+a new stick.
+
 `build.sh` makes an SSH key for you in `out/ssh/` and the box's host keys in
 `out/hostkeys/`; both survive rebuilds. Keep `out/` private, and don't pass
 your image on to anyone: it holds the box's private host keys, lets your key
@@ -125,7 +132,8 @@ Settings, as environment variables:
 `env/devroot` also reads `DEVROOT`, `DEVROOT_SRC`, `DEVROOT_BUILD` and
 `DEVROOT_TARBALL`, so the tests can point it at a scratch directory. Their
 defaults are `out/devroot`, `out/src/linapple`, `out/devbuild/sdl2` and
-`out/rootfs.tar`.
+`out/rootfs.tar`. `DEVROOT_FRONTEND=sdl1` builds the SDL1 frontend (the
+image's fallback) instead, in `out/devbuild/sdl1`.
 
 ## Tests
 
