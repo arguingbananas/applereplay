@@ -136,6 +136,9 @@ kernel=${kernel#vmlinuz-}
 {
     cat "$STAGE/release"
     echo "KERNEL=$kernel"
+    # The untouched Total Replay disk the image ships, so tools/update-box can
+    # carry the box's saves when it moves to another release.
+    echo "TOTALREPLAY_SHA256=$(sha256sum < "$STAGE/total-replay.hdv" | cut -d' ' -f1)"
     echo "KERNEL_DEBIAN=$(dpkg-query -W -f '${Version}' "linux-image-$kernel")"
     echo "LINAPPLE_SDL2_SHA256=$(sha256sum < /usr/local/bin/linapple-sdl2 | cut -d' ' -f1)"
     echo "LINAPPLE_SDL1_SHA256=$(sha256sum < /usr/local/bin/linapple-sdl1 | cut -d' ' -f1)"
