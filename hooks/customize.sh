@@ -10,6 +10,11 @@ echo "== overlay"
 # Copied before the kernel install so its initramfs is built with RESUME=none.
 cp -r --no-preserve=ownership "$STAGE/overlay/." /
 chmod 0440 /etc/sudoers.d/apple
+# Which overlay files the image has, so tools/update-box can tell a file
+# deleted from overlay/ since (same format as its overlay_manifest).
+(cd "$STAGE/overlay" && find . -type f | LC_ALL=C sort | while read -r f; do
+    echo "$(sha256sum < "$f" | cut -d' ' -f1)  ${f#.}"
+done) > /usr/local/lib/totalreplay/overlay.sha256
 mkdir -p /boot/atv
 # The boot splash (Plymouth) shows the boot logo. In place before the kernel
 # install, whose initramfs takes the theme along.

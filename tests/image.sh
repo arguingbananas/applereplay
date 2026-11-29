@@ -27,6 +27,11 @@ cd "$R" || exit 1
 
 check "the hostname is applereplay" grep -qx applereplay etc/hostname
 
+check "the image lists its overlay files (for tools/update-box), and the list is overlay/'s" sh -c "
+    cd '$PROJECT/overlay' && find . -type f | LC_ALL=C sort | while read -r f; do
+        echo \"\$(sha256sum < \"\$f\" | cut -d' ' -f1)  \${f#.}\"
+    done | cmp - '$R/usr/local/lib/totalreplay/overlay.sha256'"
+
 # /etc/applereplay-release says what the image is (build.sh and hooks/customize.sh).
 rel() { sed -n "s/^$1=//p" etc/applereplay-release | tr -d '"'; }
 # The repo's pin and patches, worded as the release file words them.

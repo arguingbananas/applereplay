@@ -12,11 +12,17 @@
 #   tools/update-box packages [host]   upgrade the box's Debian packages,
 #                                      except the kernel (it boots the one in
 #                                      mach_kernel: a new kernel needs a new stick)
+#   tools/update-box overlay --check [host]
+#                                      which of overlay/'s files differ on the
+#                                      box, and what each change would need
+#   tools/update-box overlay [host]    install them, with the restarts they need
+#   tools/update-box overlay --rollback [host]
+#                                      put back what the last overlay update replaced
 # host defaults to apple@applereplay.local. The box's /etc/applereplay-release
 # is kept true: a linapple update rewrites its linapple lines and adds
 # LINAPPLE_UPDATED (the previous binaries and release file are kept in
 # /usr/local/lib/totalreplay/previous for rollback); a package upgrade adds
-# PACKAGES_UPDATED.
+# PACKAGES_UPDATED; an overlay update adds OVERLAY_UPDATED.
 set -eu
 
 TOOLS=$(cd "$(dirname "$0")" && pwd)
@@ -25,7 +31,11 @@ OUT=$PROJECT/out
 cmd=${1:-}
 [ $# -gt 0 ] && shift
 check_only=
-if [ "$cmd" = packages ] && [ "${1:-}" = --check ]; then check_only=1; shift; fi
+rollback_overlay=
+case $cmd:${1:-} in
+packages:--check | overlay:--check) check_only=1; shift ;;
+overlay:--rollback) rollback_overlay=1; shift ;;
+esac
 host=${1:-apple@applereplay.local}
 PREV=/usr/local/lib/totalreplay/previous
 
@@ -194,10 +204,128 @@ packages() {
     echo "Upgraded $n packages on $host"
 }
 
+# What a changed overlay file needs on a running box: "ACTION PATH" lines.
+# kiosk: restart it (X too); triggerhappy, journald, service:NAME: restart
+# that; daemon-reload, udev: reload; firewall, ssh: apply under a guard that
+# undoes them unless a new SSH login works; sudoers: checked with visudo;
+# nextboot: takes effect at the next boot; stick: only with a new stick (it
+# goes into the initramfs); none: nothing to do.
+overlay_actions() {
+    case $1 in
+    /etc/initramfs-tools/* | /etc/plymouth/* | /usr/share/plymouth/*) echo "stick $1" ;;
+    /usr/local/lib/totalreplay/* | /usr/local/bin/totalreplay-kiosk | /etc/X11/* | /etc/asound.conf) echo "kiosk $1" ;;
+    /etc/triggerhappy/*) echo "triggerhappy $1" ;;
+    /etc/systemd/system/triggerhappy.service.d/*) echo "daemon-reload $1"; echo "triggerhappy $1" ;;
+    /etc/udev/rules.d/*triggerhappy*) echo "udev $1"; echo "triggerhappy $1" ;;
+    /etc/udev/rules.d/*) echo "udev $1" ;;
+    /etc/systemd/system/applereplay-hdmi-audio.service) echo "daemon-reload $1"; echo "service:applereplay-hdmi-audio $1" ;;
+    /usr/local/sbin/applereplay-hdmi-audio) echo "service:applereplay-hdmi-audio $1" ;;
+    /etc/systemd/journald.conf.d/*) echo "journald $1" ;;
+    /etc/nftables.conf) echo "firewall $1" ;;
+    /etc/ssh/sshd_config.d/*) echo "ssh $1" ;;
+    /etc/sudoers.d/*) echo "sudoers $1" ;;
+    /etc/systemd/system/*) echo "daemon-reload $1"; echo "nextboot $1" ;;
+    /usr/lib/systemd/system-shutdown/* | /etc/issue) echo "none $1" ;;
+    *) echo "nextboot $1" ;;
+    esac
+}
+
+# overlay/'s files as "SHA256  PATH" lines: the format of the box's
+# /usr/local/lib/totalreplay/overlay.sha256 (written by the image build).
+overlay_manifest() {
+    (cd "$PROJECT/overlay" && find . -type f | LC_ALL=C sort | while read -r f; do
+        echo "$(sha256sum < "$f" | cut -d' ' -f1)  ${f#.}"
+    done)
+}
+
+overlay() {
+    box true || die "can't reach $host"
+    box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
+    box 'cat > /tmp/update-box-overlay' < "$TOOLS/update-box-overlay"
+    box 'sudo install -m 755 /tmp/update-box-overlay /usr/local/lib/totalreplay/update-box-overlay && rm /tmp/update-box-overlay'
+    O=/usr/local/lib/totalreplay/update-box-overlay
+    if [ -n "$rollback_overlay" ]; then
+        box "sudo $O rollback"
+        box 'pgrep -x linapple-sdl2 >/dev/null' || wait_running
+        return 0
+    fi
+    W=$OUT/test/update-box-overlay
+    rm -rf "$W" && mkdir -p "$W"
+    overlay_manifest > "$W/manifest"
+    # The box's versions of the same paths (root reads them: some are 0600),
+    # and the manifest its image or last overlay update left, if any.
+    cut -c67- "$W/manifest" | box 'sudo sh -c "while read -r p; do if [ -f \"\$p\" ]; then echo \"\$(sha256sum < \"\$p\" | cut -d\" \" -f1)  \$p\"; else echo \"-  \$p\"; fi; done"' > "$W/box"
+    box 'cat /usr/local/lib/totalreplay/overlay.sha256 2>/dev/null' > "$W/box-manifest" || true
+    # Changed or missing on the box; and removed from overlay/ since the box's
+    # manifest (only boxes with one: images from 2026-11-29 on).
+    awk 'NR == FNR { want[$2] = $1; next } want[$2] != $1 { print $2 }' "$W/manifest" "$W/box" > "$W/install"
+    if [ -s "$W/box-manifest" ]; then
+        awk 'NR == FNR { keep[$2] = 1; next } !($2 in keep) { print $2 }' "$W/manifest" "$W/box-manifest" > "$W/removed"
+    else
+        : > "$W/removed"
+        echo "(the box's image has no overlay manifest, so files deleted from overlay/ can't be found)"
+    fi
+    : > "$W/plan"
+    while read -r p; do overlay_actions "$p" >> "$W/plan"; done < "$W/install"
+    while read -r p; do [ -z "$p" ] || overlay_actions "$p" >> "$W/plan"; done < "$W/removed"
+    n=$(grep -c . "$W/install" || true)
+    r=$(grep -c . "$W/removed" || true)
+    if [ "$n" -eq 0 ] && [ "$r" -eq 0 ]; then
+        echo "overlay: up to date ($(grep -c . "$W/manifest") files match the repo)"
+        return 0
+    fi
+    echo "overlay: $n to install, $r to delete:"
+    while read -r p; do
+        echo "  $(grep -qx "$p" "$W/removed" && echo delete || echo install) $p: $(awk -v p="$p" '$2 == p { printf "%s ", $1 }' "$W/plan")"
+    done <<EOF
+$(cat "$W/install" "$W/removed")
+EOF
+    if grep -q '^stick ' "$W/plan"; then
+        echo "  Files marked stick only take effect with a new stick (the initramfs and boot splash come with mach_kernel)."
+    fi
+    if grep -q '^nextboot ' "$W/plan"; then
+        echo "  Files marked nextboot take effect at the box's next boot."
+    fi
+    [ -z "$check_only" ] || { echo "  -> tools/update-box overlay"; return 0; }
+
+    when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    tree=$(git -C "$PROJECT" rev-parse --short=12 'HEAD^{tree}')
+    git -C "$PROJECT" diff --quiet HEAD -- overlay || tree=$tree-dirty
+    echo "$when from tree $tree: $n installed, $r deleted by tools/update-box" > "$W/stamp"
+    mkdir -p "$W/files"
+    if [ "$n" -gt 0 ]; then
+        sed 's|^|.|' "$W/install" | tar -C "$PROJECT/overlay" -cf - -T - | tar -x -C "$W/files"
+    fi
+    box 'rm -rf /tmp/update-box-overlay.d && mkdir /tmp/update-box-overlay.d'
+    tar -C "$W" -cf - files install removed plan manifest stamp | box 'tar -x -C /tmp/update-box-overlay.d'
+    out=$(box "sudo $O apply /tmp/update-box-overlay.d; rm -rf /tmp/update-box-overlay.d" 2>&1) ||
+        { echo "$out" >&2; die "applying failed on the box (what was installed is kept for: tools/update-box overlay --rollback)"; }
+    echo "$out" | grep -v '^GUARDED$' | sed 's/^/  /' || true
+    if echo "$out" | grep -qx GUARDED; then
+        # New firewall or SSH settings: a new login must still work, or the
+        # box's timer puts the old ones back within 2 minutes.
+        # sshd refuses connections for a moment while it reloads: retry.
+        ok=
+        for i in 1 2 3 4 5; do
+            if box true 2>/dev/null; then ok=1; break; fi
+            sleep 2
+        done
+        if [ -n "$ok" ] && box true; then
+            box "sudo $O confirm" >/dev/null
+            echo "  new SSH and firewall settings work: kept"
+        else
+            die "a new SSH login fails with the new settings: the box puts the old ones back within 2 minutes; then run tools/update-box overlay --rollback"
+        fi
+    fi
+    if grep -q '^kiosk ' "$W/plan"; then wait_running; fi
+    echo "Updated $n overlay files on $host ($r deleted). Undo with: tools/update-box overlay --rollback"
+}
+
 case $cmd in
 status) status ;;
 linapple) linapple ;;
 rollback) rollback ;;
 packages) packages ;;
-*) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 2 ;;
+overlay) overlay ;;
+*) sed -n '2,25s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

@@ -1,0 +1,122 @@
+#!/bin/sh
+# The box's side of `tools/update-box overlay`, run there as root:
+#   update-box-overlay apply DIR   install the paths in DIR/install from
+#                                  DIR/files (a tree like overlay/), delete
+#                                  those in DIR/removed, then do DIR/plan's
+#                                  actions ("ACTION PATH" lines)
+#   update-box-overlay confirm     the new SSH and firewall settings work:
+#                                  cancel the timer that would undo them
+#   update-box-overlay undo-guarded  the timer's job: the previous SSH and
+#                                  firewall settings back (also by hand)
+#   update-box-overlay rollback    everything the last apply replaced, back
+# Every replaced or deleted file is kept in $PREV first; a file that didn't
+# exist is listed in $PREV/absent, so rollback deletes it again.
+set -eu
+PREV=/usr/local/lib/totalreplay/previous-overlay
+MANIFEST=/usr/local/lib/totalreplay/overlay.sha256
+GUARD=applereplay-overlay-guard
+
+backup() {  # backup PATH: keep the box's current version (or its absence)
+    if grep -qxF "$1" $PREV/kept 2>/dev/null; then return 0; fi
+    if [ -e "$1" ]; then
+        mkdir -p "$PREV$(dirname "$1")"
+        cp -p "$1" "$PREV$1"
+    else
+        echo "$1" >> $PREV/absent
+    fi
+    echo "$1" >> $PREV/kept
+}
+
+# The actions a set of paths needs, once each, in a safe order.
+act() {  # act PLANFILE
+    plan=$1
+    if grep -q '^daemon-reload ' "$plan"; then systemctl daemon-reload; fi
+    if grep -q '^udev ' "$plan"; then udevadm control --reload; fi
+    if grep -q '^journald ' "$plan"; then systemctl restart systemd-journald; fi
+    if grep -q '^triggerhappy ' "$plan"; then systemctl restart triggerhappy; fi
+    for s in $(sed -n 's/^service:\([^ ]*\) .*/\1/p' "$plan" | sort -u); do
+        if systemctl is-active -q "$s"; then systemctl restart "$s"; fi
+    done
+    # Guarded: undone by a timer in 120 s unless update-box confirms that a
+    # new SSH login still works (a bad firewall or sshd setting locks us out).
+    if grep -q -E '^(firewall|ssh) ' "$plan"; then
+        systemctl stop $GUARD.timer 2>/dev/null || true
+        systemd-run --quiet --unit=$GUARD --on-active=120 "$0" undo-guarded
+        if grep -q '^firewall ' "$plan"; then nft -f /etc/nftables.conf; fi
+        if grep -q '^ssh ' "$plan"; then systemctl reload ssh; fi
+        echo "GUARDED"
+    fi
+    if grep -q '^kiosk ' "$plan"; then pkill -x linapple-sdl2 || true; fi
+}
+
+case ${1:-} in
+apply)
+    d=$2
+    # Check what can lock us out before anything is installed.
+    while read -r p; do
+        case $p in
+        /etc/nftables.conf) nft -c -f "$d/files$p" ;;
+        /etc/sudoers.d/*) visudo -c -q -f "$d/files$p" ;;
+        esac
+    done < "$d/install"
+    rm -rf $PREV && mkdir -p $PREV
+    cp "$d/plan" $PREV/plan
+    backup /etc/applereplay-release
+    backup $MANIFEST
+    while read -r p; do
+        backup "$p"
+        mkdir -p "$(dirname "$p")"
+        case $p in /etc/sudoers.d/*) mode=0440 ;; *) mode=$(stat -c %a "$d/files$p") ;; esac
+        install -o root -g root -m "$mode" "$d/files$p" "$p"
+    done < "$d/install"
+    while read -r p; do
+        [ -n "$p" ] || continue
+        backup "$p"; rm -f "$p"
+    done < "$d/removed"
+    if grep -q '^ssh ' "$d/plan"; then
+        sshd -t || { echo "sshd rejects the new settings; rolling back" >&2; "$0" rollback; exit 1; }
+    fi
+    cp "$d/manifest" $MANIFEST
+    grep -v '^OVERLAY_UPDATED=' /etc/applereplay-release > "$d/release"
+    echo "OVERLAY_UPDATED=\"$(cat "$d/stamp")\"" >> "$d/release"
+    install -m 644 "$d/release" /etc/applereplay-release
+    act "$d/plan"
+    ;;
+confirm)
+    systemctl stop $GUARD.timer 2>/dev/null || true
+    systemctl reset-failed $GUARD.service 2>/dev/null || true
+    echo "confirmed"
+    ;;
+undo-guarded)
+    for f in /etc/nftables.conf /etc/ssh/sshd_config.d/totalreplay.conf; do
+        [ -e "$PREV$f" ] && cp -p "$PREV$f" "$f"
+    done
+    nft -f /etc/nftables.conf || true
+    systemctl reload ssh || true
+    echo "undid the SSH and firewall settings"
+    ;;
+rollback)
+    [ -f $PREV/kept ] || { echo "nothing to roll back" >&2; exit 1; }
+    systemctl stop $GUARD.timer 2>/dev/null || true
+    while read -r p; do
+        if grep -qxF "$p" $PREV/absent 2>/dev/null; then
+            rm -f "$p"
+        else
+            cp -p "$PREV$p" "$p"
+        fi
+    done < $PREV/kept
+    plan=$PREV/plan
+    # The old versions back in place need the same restarts; no guard, since
+    # they are the settings that worked before.
+    sed -i -e '/^firewall /d' -e '/^ssh /d' "$plan"
+    act "$plan"
+    # Reloaded only if their files came back: sshd refuses new connections
+    # for a moment while it restarts.
+    if grep -qxF /etc/nftables.conf $PREV/kept; then nft -f /etc/nftables.conf; fi
+    if grep -q '^/etc/ssh/' $PREV/kept; then systemctl reload ssh; fi
+    rm -rf $PREV
+    echo "rolled back"
+    ;;
+*)
+    sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
