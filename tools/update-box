@@ -18,11 +18,21 @@
 #   tools/update-box overlay [host]    install them, with the restarts they need
 #   tools/update-box overlay --rollback [host]
 #                                      put back what the last overlay update replaced
+#   tools/update-box totalreplay --check [host]
+#                                      the box's Total Replay against
+#                                      assets/total-replay.hdv, and which of
+#                                      its saves would carry over
+#   tools/update-box totalreplay [host]  put that release on the box, with the
+#                                      saves (high scores, levels, cheat mode);
+#                                      TOTALREPLAY_HDV names another disk
+#   tools/update-box totalreplay --rollback [host]
+#                                      the disk the box had before, back
 # host defaults to apple@applereplay.local. The box's /etc/applereplay-release
 # is kept true: a linapple update rewrites its linapple lines and adds
 # LINAPPLE_UPDATED (the previous binaries and release file are kept in
 # /usr/local/lib/totalreplay/previous for rollback); a package upgrade adds
-# PACKAGES_UPDATED; an overlay update adds OVERLAY_UPDATED.
+# PACKAGES_UPDATED; an overlay update adds OVERLAY_UPDATED; a Total Replay
+# update rewrites TOTALREPLAY_SHA256 and adds TOTALREPLAY_UPDATED.
 set -eu
 
 TOOLS=$(cd "$(dirname "$0")" && pwd)
@@ -33,8 +43,8 @@ cmd=${1:-}
 check_only=
 rollback_overlay=
 case $cmd:${1:-} in
-packages:--check | overlay:--check) check_only=1; shift ;;
-overlay:--rollback) rollback_overlay=1; shift ;;
+packages:--check | overlay:--check | totalreplay:--check) check_only=1; shift ;;
+overlay:--rollback | totalreplay:--rollback) rollback_overlay=1; shift ;;
 esac
 host=${1:-apple@applereplay.local}
 PREV=/usr/local/lib/totalreplay/previous
@@ -321,11 +331,105 @@ EOF
     echo "Updated $n overlay files on $host ($r deleted). Undo with: tools/update-box overlay --rollback"
 }
 
+# Total Replay's disk. The games write their high scores and levels into it,
+# so a new release is built on the build host from its untouched disk plus
+# the box's saves (tools/prodos carry), and the box's own disk is kept for
+# rollback. The untouched disk of every release seen in assets/ is kept in
+# out/totalreplay/, so the one a box started from is there after assets/
+# moves on.
+TRDISK=/var/games/apple2/total-replay.hdv
+TRPREV=/usr/local/lib/totalreplay/previous-totalreplay
+kiosk_stop() {
+    box 'sudo systemctl stop getty@tty1; i=0; while pgrep -x linapple-sdl2 >/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done; ! pgrep -x linapple-sdl2 >/dev/null' ||
+        die "linapple didn't stop"
+}
+kiosk_start() {
+    box 'sudo systemctl start getty@tty1'
+    wait_running
+}
+
+totalreplay() {
+    box true || die "can't reach $host"
+    box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
+    new=${TOTALREPLAY_HDV:-$PROJECT/assets/total-replay.hdv}
+    [ -f "$new" ] || die "no $new (the release to put on the box; TOTALREPLAY_HDV names another)"
+    S=$OUT/totalreplay
+    mkdir -p "$S"
+    newsum=$(sha256sum < "$new" | cut -d' ' -f1)
+    [ -f "$S/$newsum.hdv" ] || cp "$new" "$S/$newsum.hdv"
+    if [ -n "$rollback_overlay" ]; then
+        box "test -f $TRPREV/total-replay.hdv" || die "nothing to roll back to on $host"
+        kiosk_stop
+        box "set -eu
+            sudo install -o apple -g apple -m 644 $TRPREV/total-replay.hdv $TRDISK
+            sudo install -m 644 $TRPREV/applereplay-release /etc/applereplay-release
+            sudo rm -rf $TRPREV"
+        kiosk_start
+        echo "Rolled $host's Total Replay back to the disk it had before"
+        return 0
+    fi
+    W=$OUT/test/update-box-totalreplay
+    rm -rf "$W" && mkdir -p "$W"
+    # The disk as the box has it: with the kiosk stopped for a real update, so
+    # nothing writes to it between this copy and the swap.
+    [ -n "$check_only" ] || kiosk_stop
+    box "sync; sudo cat $TRDISK" > "$W/box.hdv"
+    # The release the box started from: its release file says, on images from
+    # 2026-11-29 on; else the kept untouched disk closest to the box's.
+    oldsum=$(box cat /etc/applereplay-release | val TOTALREPLAY_SHA256)
+    if [ -z "$oldsum" ]; then
+        best=""
+        for f in "$S"/*.hdv; do
+            d=$(cmp -l "$f" "$W/box.hdv" | awk '{ print int(($1 - 1) / 512) }' | uniq | wc -l)
+            if [ -z "$best" ] || [ "$d" -lt "$best" ]; then best=$d; oldsum=$(basename "$f" .hdv); fi
+        done
+        [ -n "$best" ] && [ "$best" -lt 256 ] || {
+            [ -n "$check_only" ] || kiosk_start
+            die "can't tell which release the box started from (no kept disk within 256 blocks of it)"
+        }
+    fi
+    [ -f "$S/$oldsum.hdv" ] || {
+        [ -n "$check_only" ] || kiosk_start
+        die "the untouched disk the box started from (sha256 $oldsum) isn't in out/totalreplay/"
+    }
+    if [ "$oldsum" = "$newsum" ]; then
+        [ -n "$check_only" ] || kiosk_start
+        echo "totalreplay: up to date (the box runs that release, $(echo "$newsum" | cut -c1-12))"
+        return 0
+    fi
+    rc=0
+    "$TOOLS/prodos" carry "$S/$oldsum.hdv" "$W/box.hdv" "$new" "$W/new.hdv" > "$W/carry.txt" || rc=$?
+    [ "$rc" -le 1 ] || { cat "$W/carry.txt"; [ -n "$check_only" ] || kiosk_start; die "couldn't build the new disk"; }
+    echo "totalreplay: $(echo "$oldsum" | cut -c1-12) on the box, $(echo "$newsum" | cut -c1-12) to put on it; its saves:"
+    sed 's/^/  /' "$W/carry.txt"
+    [ -z "$check_only" ] || { echo "  -> tools/update-box totalreplay"; return 0; }
+
+    when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    carried=$(grep -c '^carried ' "$W/carry.txt" || true)
+    lost=$(grep -c '^not carried ' "$W/carry.txt" || true)
+    sum=$(sha256sum < "$W/new.hdv" | cut -d' ' -f1)
+    box "cat > $TRDISK.new" < "$W/new.hdv"
+    box "set -eu
+        [ \"\$(sha256sum < $TRDISK.new | cut -d' ' -f1)\" = $sum ] || { echo 'the new disk arrived damaged' >&2; rm -f $TRDISK.new; exit 1; }
+        sudo rm -rf $TRPREV && sudo mkdir -p $TRPREV
+        sudo cp -p $TRDISK /etc/applereplay-release $TRPREV/
+        sudo chown apple:apple $TRDISK.new && sudo chmod 644 $TRDISK.new
+        sudo mv $TRDISK.new $TRDISK
+        grep -v -E '^TOTALREPLAY_(SHA256|UPDATED)=' /etc/applereplay-release > /tmp/release-new
+        echo 'TOTALREPLAY_SHA256=$newsum' >> /tmp/release-new
+        echo 'TOTALREPLAY_UPDATED=\"$when: $carried saves carried, $lost not, by tools/update-box\"' >> /tmp/release-new
+        sudo install -m 644 /tmp/release-new /etc/applereplay-release && rm /tmp/release-new" ||
+        { kiosk_start; die "installing the new disk failed; the box keeps its own"; }
+    kiosk_start
+    echo "Put Total Replay $(echo "$newsum" | cut -c1-12) on $host: $carried saves carried, $lost not. Undo with: tools/update-box totalreplay --rollback"
+}
+
 case $cmd in
 status) status ;;
 linapple) linapple ;;
 rollback) rollback ;;
 packages) packages ;;
 overlay) overlay ;;
-*) sed -n '2,25s/^# \{0,1\}//p' "$0"; exit 2 ;;
+totalreplay) totalreplay ;;
+*) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 2 ;;
 esac

@@ -46,6 +46,8 @@ check "it names build.sh's linapple pin and patches/ as they are now" \
     sh -c "[ '$(rel LINAPPLE_REF)' = '$repo_ref' ] && [ '$(rel LINAPPLE_PATCHES)' = '$repo_patches' ]"
 check "it names the image's kernel ($(rel KERNEL), Debian $(rel KERNEL_DEBIAN))" \
     sh -c "[ -n '$(rel KERNEL_DEBIAN)' ] && [ -e 'boot/vmlinuz-$(rel KERNEL)' ]"
+check "it names the Total Replay disk the image ships, untouched (assets/total-replay.hdv)" sh -c "
+    [ '$(rel TOTALREPLAY_SHA256)' = \"\$(sha256sum < '$PROJECT/assets/total-replay.hdv' | cut -d' ' -f1)\" ]"
 check "it has the SHA-256 of the image's linapple-sdl2 and linapple-sdl1" sh -c "
     [ \"\$(sha256sum < usr/local/bin/linapple-sdl2 | cut -d' ' -f1)\" = '$(rel LINAPPLE_SDL2_SHA256)' ] &&
     [ \"\$(sha256sum < usr/local/bin/linapple-sdl1 | cut -d' ' -f1)\" = '$(rel LINAPPLE_SDL1_SHA256)' ]"

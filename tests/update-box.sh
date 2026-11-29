@@ -8,7 +8,7 @@ D=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe)
 
 check "update-box without a command prints its usage, every command in it, and exits 2" sh -c "
     '$U' > '$SCRATCH/usage.txt' 2>&1; [ \$? -eq 2 ] &&
-    for c in status linapple rollback 'packages --check' 'packages \[host\]' PACKAGES_UPDATED 'overlay --check' 'overlay --rollback' OVERLAY_UPDATED; do
+    for c in status linapple rollback 'packages --check' 'packages \[host\]' PACKAGES_UPDATED 'overlay --check' 'overlay --rollback' OVERLAY_UPDATED 'totalreplay --check' 'totalreplay --rollback' TOTALREPLAY_HDV; do
         grep -q \"\$c\" '$SCRATCH/usage.txt' || { echo \"usage lacks \$c\"; exit 1; }
     done"
 check "linapple-src describe gives build.sh's pin and every patch with a 12-digit SHA-256" sh -c "

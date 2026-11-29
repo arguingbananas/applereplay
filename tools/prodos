@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Read a ProDOS hard disk image (Total Replay's .hdv), and carry its saves
+onto another release of it. Standard library only; runs on the build host.
+
+  prodos IMAGE ls                    every file: path, type, size
+  prodos IMAGE cat PATH              a file's contents, to stdout
+  prodos IMAGE owner BLOCK...        the file each block belongs to
+  prodos carry OLD BOX NEW OUT       OUT = NEW with BOX's saves on it
+
+A save is a file on BOX (a running box's disk) whose contents differ from
+OLD (the untouched disk of the release BOX started from). Total Replay's
+games write their high scores and levels in place, into files that ship
+with it, so each save is carried by writing BOX's contents into the same
+file on NEW, and only when that is safe: NEW has the file at the same size
+and shape, and unchanged from OLD (else NEW's fix wins and the save is
+listed as not carried). PREFS.CONF is mostly attract-mode bookkeeping;
+of it only the cheat setting (CHEAT=0/1) is carried. Prints one line per
+save: "carried PATH" or "not carried PATH: why". Exits 0 when everything was
+carried, 1 when something wasn't, 2 on bad input.
+"""
+import struct
+import sys
+
+if sys.version_info < (3, 11):
+    sys.exit("prodos: needs Python 3.11 or newer (this is %d.%d)" % sys.version_info[:2])
+
+BLOCK = 512
+PREFS = "/PREFS.CONF"
+
+
+class Image:
+    def __init__(self, data):
+        self.data = bytearray(data)
+        if len(self.data) % BLOCK:
+            raise ValueError("not a whole number of 512-byte blocks")
+        vol = self.block(2)
+        if vol[4] >> 4 != 0xF:
+            raise ValueError("no ProDOS volume directory at block 2")
+        self.volume = vol[5:5 + (vol[4] & 0x0F)].decode("ascii")
+        # path (without the volume name, upper case) -> (storage, type, eof, key)
+        self.files = {}
+        self._walk(2, "")
+
+    def block(self, n):
+        return self.data[n * BLOCK:(n + 1) * BLOCK]
+
+    def _index(self, n):
+        b = self.block(n)
+        return [b[i] | (b[256 + i] << 8) for i in range(256)]
+
+    def _walk(self, key, prefix):
+        block, first = key, True
+        while block:
+            b = self.block(block)
+            for off in range(4 + 39 if first else 4, 4 + 13 * 39, 39):
+                e = b[off:off + 39]
+                storage, length = e[0] >> 4, e[0] & 0x0F
+                if storage == 0:
+                    continue
+                path = prefix + "/" + e[1:1 + length].decode("ascii").upper()
+                kp = struct.unpack_from("<H", e, 0x11)[0]
+                eof = e[0x15] | (e[0x16] << 8) | (e[0x17] << 16)
+                if storage == 0xD:
+                    self._walk(kp, path)
+                elif storage in (1, 2, 3):
+                    self.files[path] = (storage, e[0x10], eof, kp)
+            first = False
+            block = struct.unpack_from("<H", b, 2)[0]
+
+    def layout(self, path):
+        """The file's data blocks in order (0 = a sparse hole) and index blocks."""
+        storage, _, eof, key = self.files[path]
+        data, index = [], []
+        if storage == 1:
+            data = [key]
+        elif storage == 2:
+            index, data = [key], self._index(key)
+        else:
+            index = [key]
+            for sub in self._index(key):
+                if sub:
+                    index.append(sub)
+                    data.extend(self._index(sub))
+                else:
+                    data.extend([0] * 256)
+        return data[:(eof + BLOCK - 1) // BLOCK], index
+
+    def read(self, path):
+        data, _ = self.layout(path)
+        eof = self.files[path][2]
+        return b"".join(bytes(self.block(n)) if n else bytes(BLOCK) for n in data)[:eof]
+
+    def write(self, path, contents):
+        """Overwrite a file in place: same length, every block allocated."""
+        data, _ = self.layout(path)
+        if len(contents) != self.files[path][2] or 0 in data:
+            raise ValueError("can only overwrite an allocated file of the same size")
+        for i, n in enumerate(data):
+            chunk = contents[i * BLOCK:(i + 1) * BLOCK]
+            self.data[n * BLOCK:n * BLOCK + len(chunk)] = chunk
+
+
+def load(path):
+    with open(path, "rb") as f:
+        return Image(f.read())
+
+
+def cheat(text):
+    # PREFS.CONF's lines end in \n (it says so nowhere; seen on 6.0.1 and 6.1).
+    for line in text.splitlines():
+        if line.startswith(b"CHEAT="):
+            return line[6:7]
+    return None
+
+
+def carry(old, box, new):
+    """Write box's saves into new; return (lines, all_carried)."""
+    lines, ok = [], True
+    for path in sorted(box.files):
+        if path in old.files and box.read(path) == old.read(path):
+            continue
+        name = "/" + box.volume + path
+        if path not in old.files:
+            lines.append(f"not carried {name}: a file the release didn't have (a game created it)")
+            ok = False
+            continue
+        if path == PREFS:
+            want = cheat(box.read(path))
+            if path in new.files and want is not None and cheat(new.read(path)) not in (None, want):
+                text = new.read(path)
+                new.write(path, text.replace(b"CHEAT=" + cheat(text), b"CHEAT=" + want, 1))
+                lines.append(f"carried {name}: CHEAT={want.decode()} (the rest is attract-mode bookkeeping)")
+            else:
+                lines.append(f"kept {name}: nothing in it to carry (only CHEAT is, and it is the same)")
+            continue
+        if path not in new.files:
+            lines.append(f"not carried {name}: the new release has no such file")
+            ok = False
+        elif new.read(path) != old.read(path):
+            lines.append(f"not carried {name}: the new release changed this file (its version kept)")
+            ok = False
+        elif (new.files[path][2] != box.files[path][2]
+              or (0 in new.layout(path)[0]) != (0 in box.layout(path)[0])
+              or 0 in new.layout(path)[0]):
+            lines.append(f"not carried {name}: its size or shape changed on the box")
+            ok = False
+        else:
+            new.write(path, box.read(path))
+            lines.append(f"carried {name}")
+    return lines, ok
+
+
+def main(argv):
+    if len(argv) >= 3 and argv[1] == "carry" and len(argv) == 6:
+        old, box, new = load(argv[2]), load(argv[3]), load(argv[4])
+        lines, ok = carry(old, box, new)
+        with open(argv[5], "wb") as f:
+            f.write(new.data)
+        print("\n".join(lines) if lines else "no saves on the box")
+        return 0 if ok else 1
+    if len(argv) >= 3:
+        img = load(argv[1])
+        if argv[2] == "ls":
+            for path, (st, ft, eof, _) in sorted(img.files.items()):
+                print(f"/{img.volume}{path}\t${ft:02X}\t{eof}")
+            return 0
+        if argv[2] == "cat" and len(argv) == 4:
+            path = argv[3].upper()
+            path = path[len("/" + img.volume):] if path.startswith("/" + img.volume + "/") else path
+            if path not in img.files:
+                print(f"prodos: no file {argv[3]}", file=sys.stderr)
+                return 2
+            sys.stdout.buffer.write(img.read(path))
+            return 0
+        if argv[2] == "owner":
+            want = {int(x) for x in argv[3:]}
+            for path in sorted(img.files):
+                data, index = img.layout(path)
+                for n in sorted(want & (set(data) | set(index))):
+                    print(f"block {n}: /{img.volume}{path}")
+            return 0
+    print(__doc__.split("\n\n")[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv))
+    except ValueError as e:
+        sys.exit(f"prodos: {e}")
