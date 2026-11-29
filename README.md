@@ -112,7 +112,8 @@ what the box runs against this checkout, `linapple` builds and installs this
 checkout's linapple (its pinned commit plus `patches/`), and `rollback` undoes
 the last update, `packages` upgrades its Debian packages (`packages --check`
 first shows what it would upgrade, and the security fixes the box lacks), and
-`overlay` installs changed files from `overlay/` with the restarts they need
+`overlay` installs changed files from `overlay/` (and `tools/fps` and the boot
+logo) with the restarts they need
 (`overlay --check` shows them first, `overlay --rollback` undoes it), and
 `totalreplay` puts the Total Replay release in `assets/` on the box with its
 saves (high scores, levels, cheat mode) carried over (`--check` and

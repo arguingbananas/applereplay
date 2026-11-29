@@ -15,6 +15,9 @@ check "linapple-src describe gives build.sh's pin and every patch with a 12-digi
     [ \"\$(echo '$D' | sed -n 's/^LINAPPLE_REF=//p')\" = \"\$(sed -n 's/^LINAPPLE_REF=\${LINAPPLE_REF:-\(.*\)}\$/\1/p' '$PROJECT/build.sh')\" ] &&
     [ \"\$(echo '$D' | sed -n 's/^LINAPPLE_PATCHES=//p' | tr -d '\"' | wc -w)\" = \"\$(ls '$PROJECT'/patches/linapple-*.patch | wc -l)\" ] &&
     echo '$D' | sed -n 's/^LINAPPLE_PATCHES=//p' | tr -d '\"' | tr ' ' '\n' | grep -qvE '^linapple-[a-z0-9-]+\.patch:[0-9a-f]{12}\$' && exit 1 || true"
+check "every file update-box overlay installs from outside overlay/ exists in the repo" sh -c "
+    sed -n '/^OVERLAY_EXTRAS=\"/,/\"\$/p' '$U' | tr -d '\"' | sed 's/^OVERLAY_EXTRAS=//' |
+    while read -r src dst; do [ -f '$PROJECT'/\$src ] || { echo \"missing \$src\"; exit 1; }; done"
 check "LINAPPLE_REF in the environment overrides the pin, as for build.sh" sh -c "
     LINAPPLE_REF=0123456789 '$PROJECT/env/linapple-src' describe | grep -qx 'LINAPPLE_REF=0123456789'"
 

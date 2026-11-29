@@ -16,11 +16,23 @@ PREV=/usr/local/lib/totalreplay/previous-overlay
 MANIFEST=/usr/local/lib/totalreplay/overlay.sha256
 GUARD=applereplay-overlay-guard
 
+# The boot partition (FAT, noauto) is mounted while any of its files is
+# touched, and unmounted again. FAT keeps no owners or modes: plain cp there.
+BOOT=/boot/atv
+booted_mount=
+boot_mount() {
+    if ! mountpoint -q $BOOT; then mount $BOOT; booted_mount=1; fi
+}
+boot_done() {
+    if [ -n "$booted_mount" ]; then sync; umount $BOOT; fi
+}
+trap boot_done EXIT
+
 backup() {  # backup PATH: keep the box's current version (or its absence)
     if grep -qxF "$1" $PREV/kept 2>/dev/null; then return 0; fi
     if [ -e "$1" ]; then
         mkdir -p "$PREV$(dirname "$1")"
-        cp -p "$1" "$PREV$1"
+        case $1 in $BOOT/*) cp "$1" "$PREV$1" ;; *) cp -p "$1" "$PREV$1" ;; esac
     else
         echo "$1" >> $PREV/absent
     fi
@@ -52,6 +64,7 @@ act() {  # act PLANFILE
 case ${1:-} in
 apply)
     d=$2
+    if cat "$d/install" "$d/removed" | grep -q "^$BOOT/"; then boot_mount; fi
     # Check what can lock us out before anything is installed.
     while read -r p; do
         case $p in
@@ -66,7 +79,11 @@ apply)
     while read -r p; do
         backup "$p"
         mkdir -p "$(dirname "$p")"
-        case $p in /etc/sudoers.d/*) mode=0440 ;; *) mode=$(stat -c %a "$d/files$p") ;; esac
+        case $p in
+        $BOOT/*) cp "$d/files$p" "$p"; continue ;;
+        /etc/sudoers.d/*) mode=0440 ;;
+        *) mode=$(stat -c %a "$d/files$p") ;;
+        esac
         install -o root -g root -m "$mode" "$d/files$p" "$p"
     done < "$d/install"
     while read -r p; do
@@ -98,11 +115,12 @@ undo-guarded)
 rollback)
     [ -f $PREV/kept ] || { echo "nothing to roll back" >&2; exit 1; }
     systemctl stop $GUARD.timer 2>/dev/null || true
+    if grep -q "^$BOOT/" $PREV/kept; then boot_mount; fi
     while read -r p; do
         if grep -qxF "$p" $PREV/absent 2>/dev/null; then
             rm -f "$p"
         else
-            cp -p "$PREV$p" "$p"
+            case $p in $BOOT/*) cp "$PREV$p" "$p" ;; *) cp -p "$PREV$p" "$p" ;; esac
         fi
     done < $PREV/kept
     plan=$PREV/plan
