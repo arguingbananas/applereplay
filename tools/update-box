@@ -235,17 +235,29 @@ overlay_actions() {
     /etc/ssh/sshd_config.d/*) echo "ssh $1" ;;
     /etc/sudoers.d/*) echo "sudoers $1" ;;
     /etc/systemd/system/*) echo "daemon-reload $1"; echo "nextboot $1" ;;
-    /usr/lib/systemd/system-shutdown/* | /etc/issue) echo "none $1" ;;
+    /usr/lib/systemd/system-shutdown/* | /etc/issue | /usr/local/bin/fps) echo "none $1" ;;
+    /boot/atv/BootLogo.png) echo "nextboot $1" ;;
     *) echo "nextboot $1" ;;
     esac
 }
 
-# overlay/'s files as "SHA256  PATH" lines: the format of the box's
-# /usr/local/lib/totalreplay/overlay.sha256 (written by the image build).
+# Files from elsewhere in the repo that the image installs too, as
+# "REPO-PATH BOX-PATH": tools/fps, and the boot logo, both where boot.efi
+# shows it (the boot partition) and in the boot splash's theme.
+OVERLAY_EXTRAS="tools/fps /usr/local/bin/fps
+logo/BootLogo.png /boot/atv/BootLogo.png
+logo/BootLogo.png /usr/share/plymouth/themes/applereplay/BootLogo.png"
+
+# overlay/'s files, then the extras, as "SHA256  PATH" lines: the format of
+# the box's /usr/local/lib/totalreplay/overlay.sha256 (the image's lists
+# overlay/ only; an update adds the extras).
 overlay_manifest() {
     (cd "$PROJECT/overlay" && find . -type f | LC_ALL=C sort | while read -r f; do
         echo "$(sha256sum < "$f" | cut -d' ' -f1)  ${f#.}"
     done)
+    echo "$OVERLAY_EXTRAS" | while read -r src dst; do
+        echo "$(sha256sum < "$PROJECT/$src" | cut -d' ' -f1)  $dst"
+    done
 }
 
 overlay() {
@@ -264,7 +276,8 @@ overlay() {
     overlay_manifest > "$W/manifest"
     # The box's versions of the same paths (root reads them: some are 0600),
     # and the manifest its image or last overlay update left, if any.
-    cut -c67- "$W/manifest" | box 'sudo sh -c "while read -r p; do if [ -f \"\$p\" ]; then echo \"\$(sha256sum < \"\$p\" | cut -d\" \" -f1)  \$p\"; else echo \"-  \$p\"; fi; done"' > "$W/box"
+    # The boot partition is mounted for this (noauto), and unmounted after.
+    cut -c67- "$W/manifest" | box 'sudo sh -c "m=; mountpoint -q /boot/atv || { mount /boot/atv && m=1; }; while read -r p; do if [ -f \"\$p\" ]; then echo \"\$(sha256sum < \"\$p\" | cut -d\" \" -f1)  \$p\"; else echo \"-  \$p\"; fi; done; [ -z \"\$m\" ] || umount /boot/atv"' > "$W/box"
     box 'cat /usr/local/lib/totalreplay/overlay.sha256 2>/dev/null' > "$W/box-manifest" || true
     # Changed or missing on the box; and removed from overlay/ since the box's
     # manifest (only boxes with one: images from 2026-11-29 on).
@@ -303,9 +316,12 @@ EOF
     git -C "$PROJECT" diff --quiet HEAD -- overlay || tree=$tree-dirty
     echo "$when from tree $tree: $n installed, $r deleted by tools/update-box" > "$W/stamp"
     mkdir -p "$W/files"
-    if [ "$n" -gt 0 ]; then
-        sed 's|^|.|' "$W/install" | tar -C "$PROJECT/overlay" -cf - -T - | tar -x -C "$W/files"
-    fi
+    while read -r p; do
+        src=$(echo "$OVERLAY_EXTRAS" | awk -v p="$p" '$2 == p { print $1 }')
+        if [ -n "$src" ]; then f=$PROJECT/$src; else f=$PROJECT/overlay$p; fi
+        mkdir -p "$W/files$(dirname "$p")"
+        cp -p "$f" "$W/files$p"
+    done < "$W/install"
     box 'rm -rf /tmp/update-box-overlay.d && mkdir /tmp/update-box-overlay.d'
     tar -C "$W" -cf - files install removed plan manifest stamp | box 'tar -x -C /tmp/update-box-overlay.d'
     out=$(box "sudo $O apply /tmp/update-box-overlay.d; rm -rf /tmp/update-box-overlay.d" 2>&1) ||
