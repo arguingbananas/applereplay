@@ -8,7 +8,7 @@ D=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe)
 
 check "update-box without a command prints its usage, every command in it, and exits 2" sh -c "
     '$U' > '$SCRATCH/usage.txt' 2>&1; [ \$? -eq 2 ] &&
-    for c in status linapple rollback 'packages --check' 'packages \[host\]' PACKAGES_UPDATED 'overlay --check' 'overlay --rollback' OVERLAY_UPDATED 'totalreplay --check' 'totalreplay --rollback' TOTALREPLAY_HDV; do
+    for c in status linapple rollback 'packages --check' 'packages \[host\]' PACKAGES_UPDATED 'overlay --check' 'overlay --rollback' OVERLAY_UPDATED 'totalreplay --check' 'totalreplay --rollback' TOTALREPLAY_HDV 'kernel --check' 'kernel --rollback' boot-recover KERNEL_UPDATED; do
         grep -q \"\$c\" '$SCRATCH/usage.txt' || { echo \"usage lacks \$c\"; exit 1; }
     done"
 check "linapple-src describe gives build.sh's pin and every patch with a 12-digit SHA-256" sh -c "
@@ -18,6 +18,9 @@ check "linapple-src describe gives build.sh's pin and every patch with a 12-digi
 check "every file update-box overlay installs from outside overlay/ exists in the repo" sh -c "
     sed -n '/^OVERLAY_EXTRAS=\"/,/\"\$/p' '$U' | tr -d '\"' | sed 's/^OVERLAY_EXTRAS=//' |
     while read -r src dst; do [ -f '$PROJECT'/\$src ] || { echo \"missing \$src\"; exit 1; }; done"
+check "boot-recover refuses anything but a stick with a boot partition" sh -c "
+    '$PROJECT/tools/boot-recover' /nonexistent 2>&1 | grep -q usage &&
+    ! '$PROJECT/tools/boot-recover' /dev/null 2>/dev/null"
 check "LINAPPLE_REF in the environment overrides the pin, as for build.sh" sh -c "
     LINAPPLE_REF=0123456789 '$PROJECT/env/linapple-src' describe | grep -qx 'LINAPPLE_REF=0123456789'"
 

@@ -117,8 +117,10 @@ logo) with the restarts they need
 (`overlay --check` shows them first, `overlay --rollback` undoes it), and
 `totalreplay` puts the Total Replay release in `assets/` on the box with its
 saves (high scores, levels, cheat mode) carried over (`--check` and
-`--rollback` too). Changes to the kernel, the initramfs or the boot splash
-still need a new stick.
+`--rollback` too). `kernel` puts a rebuilt `mach_kernel` and its boot flags on
+the box and reboots it (`kernel --rollback` undoes it); if a box doesn't come
+back, put its stick in your PC and run `tools/boot-recover /dev/sdX`, which
+restores the previous ones and leaves the saves alone.
 
 `build.sh` makes an SSH key for you in `out/ssh/` and the box's host keys in
 `out/hostkeys/`; both survive rebuilds. Keep `out/` private, and don't pass

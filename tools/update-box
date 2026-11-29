@@ -27,12 +27,22 @@
 #                                      TOTALREPLAY_HDV names another disk
 #   tools/update-box totalreplay --rollback [host]
 #                                      the disk the box had before, back
+#   tools/update-box kernel --check [host]
+#                                      the box's mach_kernel and boot flags
+#                                      against out/ (./build.sh, ./mkimage.sh)
+#   tools/update-box kernel [host]     install them (and the kernel's modules),
+#                                      reboot, check it comes back on them
+#   tools/update-box kernel --rollback [host]
+#                                      the previous ones back, and reboot
+# A box that doesn't come back after a kernel update needs its stick: put it
+# in this computer and run tools/boot-recover (no root needed).
 # host defaults to apple@applereplay.local. The box's /etc/applereplay-release
 # is kept true: a linapple update rewrites its linapple lines and adds
 # LINAPPLE_UPDATED (the previous binaries and release file are kept in
 # /usr/local/lib/totalreplay/previous for rollback); a package upgrade adds
 # PACKAGES_UPDATED; an overlay update adds OVERLAY_UPDATED; a Total Replay
-# update rewrites TOTALREPLAY_SHA256 and adds TOTALREPLAY_UPDATED.
+# update rewrites TOTALREPLAY_SHA256 and adds TOTALREPLAY_UPDATED; a kernel
+# update rewrites KERNEL and KERNEL_DEBIAN and adds KERNEL_UPDATED.
 set -eu
 
 TOOLS=$(cd "$(dirname "$0")" && pwd)
@@ -43,8 +53,8 @@ cmd=${1:-}
 check_only=
 rollback_overlay=
 case $cmd:${1:-} in
-packages:--check | overlay:--check | totalreplay:--check) check_only=1; shift ;;
-overlay:--rollback | totalreplay:--rollback) rollback_overlay=1; shift ;;
+packages:--check | overlay:--check | totalreplay:--check | kernel:--check) check_only=1; shift ;;
+overlay:--rollback | totalreplay:--rollback | kernel:--rollback) rollback_overlay=1; shift ;;
 esac
 host=${1:-apple@applereplay.local}
 PREV=/usr/local/lib/totalreplay/previous
@@ -440,8 +450,130 @@ totalreplay() {
     echo "Put Total Replay $(echo "$newsum" | cut -c1-12) on $host: $carried saves carried, $lost not. Undo with: tools/update-box totalreplay --rollback"
 }
 
+# The kernel: the box boots mach_kernel (kernel and initramfs together) from
+# its boot partition, with the flags in com.apple.Boot.plist, so a kernel
+# update means new ones there, plus the kernel's modules on the root
+# filesystem (the matching kernel package, the one time its hold is lifted).
+# The previous mach_kernel and plist stay on the boot partition as
+# mach_kernel.prev and com.apple.Boot.plist.prev, which is what --rollback,
+# and tools/boot-recover on a stick whose box won't boot, put back.
+BOOTP=/boot/atv
+wait_back() {  # wait_back: SSH answers again after a reboot (up to 5 min)
+    sleep 20
+    i=0
+    while [ $i -lt 56 ]; do
+        if box true 2>/dev/null; then return 0; fi
+        sleep 5; i=$((i + 1))
+    done
+    return 1
+}
+
+kernel() {
+    box true || die "can't reach $host"
+    box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
+    if [ -n "$rollback_overlay" ]; then
+        box "sudo sh -c 'mount $BOOTP && test -f $BOOTP/mach_kernel.prev && test -f $BOOTP/com.apple.Boot.plist.prev; r=\$?; umount $BOOTP; exit \$r'" ||
+            die "nothing to roll back to on $host (no mach_kernel.prev)"
+        box "set -eu
+            sudo mount $BOOTP
+            for f in mach_kernel com.apple.Boot.plist; do
+                sudo cp $BOOTP/\$f.prev $BOOTP/\$f.new && sudo mv $BOOTP/\$f.new $BOOTP/\$f && sudo rm $BOOTP/\$f.prev
+            done
+            sync; sudo umount $BOOTP
+            if [ -f /usr/local/lib/totalreplay/previous-kernel/applereplay-release ]; then
+                sudo install -m 644 /usr/local/lib/totalreplay/previous-kernel/applereplay-release /etc/applereplay-release
+            fi"
+        echo "Previous mach_kernel and boot flags back; rebooting $host..."
+        box 'sudo systemctl reboot' 2>/dev/null || true
+        wait_back || die "$host didn't come back within 5 minutes: put its stick in this computer and run tools/boot-recover"
+        wait_running
+        echo "$host is back, on kernel $(box uname -r)"
+        return 0
+    fi
+    MK=$OUT/mach_kernel PL=$OUT/com.apple.Boot.plist
+    [ -f "$MK" ] && [ -f "$PL" ] || die "no out/mach_kernel or out/com.apple.Boot.plist: run ./build.sh and ./mkimage.sh"
+    [ -n "$(find "$MK" -newer "$OUT/rootfs.tar")" ] || die "out/mach_kernel is older than out/rootfs.tar: run ./mkimage.sh"
+    # The kernel inside: the build's own record of it, and the vmlinuz that went in.
+    rel=$(tar -xOf "$OUT/rootfs.tar" ./etc/applereplay-release)
+    kver=$(echo "$rel" | val KERNEL)
+    kdeb=$(echo "$rel" | val KERNEL_DEBIAN)
+    file -b "$OUT/boot/vmlinuz" | grep -q "version $kver " ||
+        die "out/boot/vmlinuz isn't kernel $kver, which out/rootfs.tar names"
+    # The flags must name the box's own root partition, or it won't boot.
+    root=$(sed -n 's/.*root=PARTUUID=\([^ <]*\).*/\1/p' "$PL")
+    [ "$root" = "$(box findmnt -no PARTUUID /)" ] || die "out/com.apple.Boot.plist names root PARTUUID $root, not the box's"
+    new_mk=$(sha256sum < "$MK" | cut -d' ' -f1)
+    new_pl=$(sha256sum < "$PL" | cut -d' ' -f1)
+    have=$(box "sudo sh -c 'mount $BOOTP; sha256sum < $BOOTP/mach_kernel | cut -d\" \" -f1; sha256sum < $BOOTP/com.apple.Boot.plist | cut -d\" \" -f1; umount $BOOTP'")
+    have_mk=$(echo "$have" | sed -n 1p) have_pl=$(echo "$have" | sed -n 2p)
+    running=$(box uname -r)
+    modules=$(box "test -d /lib/modules/$kver && dpkg-query -W -f '\${Version}' linux-image-$kver 2>/dev/null || true")
+    echo "box: kernel $running, mach_kernel $(echo "$have_mk" | cut -c1-12), flags $(echo "$have_pl" | cut -c1-12)"
+    echo "out: kernel $kver (Debian $kdeb), mach_kernel $(echo "$new_mk" | cut -c1-12), flags $(echo "$new_pl" | cut -c1-12)"
+    if [ "$have_mk" = "$new_mk" ] && [ "$have_pl" = "$new_pl" ]; then
+        echo "kernel: up to date"
+        return 0
+    fi
+    if [ "$modules" = "$kdeb" ]; then
+        echo "  the box has kernel $kver's modules ($kdeb)"
+    else
+        echo "  the box needs kernel $kver's modules: linux-image-$kver $kdeb from Debian (now: ${modules:-none})"
+    fi
+    [ -z "$check_only" ] || { echo "  -> tools/update-box kernel (reboots the box)"; return 0; }
+
+    if [ "$modules" != "$kdeb" ]; then
+        echo "Installing linux-image-$kver $kdeb on the box (its hold lifted for this, then put back)..."
+        box "set -eu
+            sudo apt-get update -qq >/dev/null
+            sudo apt-mark unhold linux-image-$kver >/dev/null 2>&1 || true
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q linux-image-$kver=$kdeb > /tmp/update-box-kernel.log 2>&1 ||
+                { tail -20 /tmp/update-box-kernel.log >&2; exit 1; }
+            k=\$(dpkg-query -W -f '\${Package} \${Status}\n' 'linux-image-*' | sed -n 's/ \(install\|hold\) ok installed\$//p')
+            sudo apt-mark hold \$k >/dev/null
+            test -d /lib/modules/$kver" || die "couldn't install kernel $kver's modules; nothing else was changed"
+    fi
+    when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    box 'mkdir -p /tmp/update-box-kernel'
+    box 'cat > /tmp/update-box-kernel/mach_kernel' < "$MK"
+    box 'cat > /tmp/update-box-kernel/com.apple.Boot.plist' < "$PL"
+    box "set -eu
+        cd /tmp/update-box-kernel
+        [ \"\$(sha256sum < mach_kernel | cut -d' ' -f1)\" = $new_mk ] && [ \"\$(sha256sum < com.apple.Boot.plist | cut -d' ' -f1)\" = $new_pl ] ||
+            { echo 'the new files arrived damaged' >&2; exit 1; }
+        sudo mkdir -p /usr/local/lib/totalreplay/previous-kernel
+        sudo cp /etc/applereplay-release /usr/local/lib/totalreplay/previous-kernel/
+        sudo mount $BOOTP
+        # The old ones kept as .prev; each new one written under a temporary
+        # name first, so a power cut leaves either the old or the new file.
+        for f in mach_kernel com.apple.Boot.plist; do
+            sudo cp $BOOTP/\$f $BOOTP/\$f.prev
+            sudo cp \$f $BOOTP/\$f.new
+            sync
+            sudo mv $BOOTP/\$f.new $BOOTP/\$f
+        done
+        sync
+        ok=1
+        [ \"\$(sudo sha256sum < $BOOTP/mach_kernel | cut -d' ' -f1)\" = $new_mk ] || ok=
+        sudo umount $BOOTP
+        [ -n \"\$ok\" ] || { echo 'mach_kernel on the boot partition is not the one sent' >&2; exit 1; }
+        grep -v -E '^(KERNEL|KERNEL_DEBIAN|KERNEL_UPDATED)=' /etc/applereplay-release > release-new
+        { echo 'KERNEL=$kver'; echo 'KERNEL_DEBIAN=$kdeb'; echo 'KERNEL_UPDATED=\"$when: mach_kernel $(echo "$new_mk" | cut -c1-12) by tools/update-box\"'; } >> release-new
+        sudo install -m 644 release-new /etc/applereplay-release
+        cd / && rm -rf /tmp/update-box-kernel" || die "installing failed (the box keeps booting what it had; check $BOOTP for .new files)"
+    echo "New mach_kernel and boot flags in place (the old ones kept as .prev); rebooting $host..."
+    box 'sudo systemctl reboot' 2>/dev/null || true
+    if ! wait_back; then
+        die "$host didn't come back within 5 minutes. Put its stick in this computer and run tools/boot-recover, which puts the previous mach_kernel back (Total Replay's saves are kept)."
+    fi
+    now=$(box uname -r)
+    [ "$now" = "$kver" ] || die "$host came back on kernel $now, not $kver: check it, or tools/update-box kernel --rollback"
+    wait_running
+    echo "$host is back on kernel $kver with the new mach_kernel. Undo with: tools/update-box kernel --rollback"
+}
+
 case $cmd in
 status) status ;;
+kernel) kernel ;;
 linapple) linapple ;;
 rollback) rollback ;;
 packages) packages ;;
