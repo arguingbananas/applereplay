@@ -1,0 +1,40 @@
+#!/bin/sh
+# A box that doesn't boot after tools/update-box kernel: put its stick in
+# this computer and run
+#   tools/boot-recover /dev/sdX
+# (the stick, not a partition). It puts the boot partition's mach_kernel.prev
+# and com.apple.Boot.plist.prev back in place of the new ones, so the box
+# boots what it did before; the root partition, and Total Replay's saves on
+# it, are left alone. No root needed: it mounts through udisks, as the desktop
+# does. Then unplug the stick (udisksctl power-off -b /dev/sdX first) and
+# boot the box. Afterwards the box's /etc/applereplay-release still names the
+# new kernel: run tools/update-box status, and tools/update-box kernel again
+# once the cause is fixed.
+set -eu
+dev=${1:-}
+die() { echo "boot-recover: $*" >&2; exit 1; }
+[ -b "$dev" ] || die "usage: tools/boot-recover /dev/sdX (the stick from the box)"
+# The partition labelled boot on it (sdX1, but loopNp1 or nvmeNn1p1 elsewhere).
+part=$(lsblk -lnpo NAME,PARTLABEL "$dev" | awk '$2 == "boot" { print $1; exit }')
+[ -n "$part" ] || die "$dev has no partition labelled boot: not an applereplay stick"
+mnt=$(lsblk -no MOUNTPOINT "$part")
+mounted_here=
+if [ -z "$mnt" ]; then
+    udisksctl mount -b "$part" >/dev/null
+    mnt=$(lsblk -no MOUNTPOINT "$part")
+    mounted_here=1
+fi
+[ -n "$mnt" ] || die "couldn't mount $part"
+for f in mach_kernel com.apple.Boot.plist; do
+    [ -f "$mnt/$f.prev" ] || die "no $f.prev on the stick: nothing to recover to (rewrite the stick)"
+done
+for f in mach_kernel com.apple.Boot.plist; do
+    cp "$mnt/$f.prev" "$mnt/$f.new"
+    sync
+    mv "$mnt/$f.new" "$mnt/$f"
+    rm "$mnt/$f.prev"
+done
+sync
+echo "boot-recover: the previous mach_kernel and boot flags are back on $part"
+if [ -n "$mounted_here" ]; then udisksctl unmount -b "$part" >/dev/null; fi
+echo "boot-recover: now: udisksctl power-off -b $dev, unplug it, and boot the box"
