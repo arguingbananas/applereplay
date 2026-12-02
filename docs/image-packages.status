@@ -286,19 +286,19 @@ Version: 0.8.41
 Package: imagemagick
 Status: install ok installed
 Architecture: i386
-Version: 8:6.9.11.60+dfsg-1.6+deb12u15
+Version: 8:6.9.11.60+dfsg-1.6+deb12u16
 
 Package: imagemagick-6-common
 Status: install ok installed
 Architecture: all
 Source: imagemagick
-Version: 8:6.9.11.60+dfsg-1.6+deb12u15
+Version: 8:6.9.11.60+dfsg-1.6+deb12u16
 
 Package: imagemagick-6.q16
 Status: install ok installed
 Architecture: i386
 Source: imagemagick
-Version: 8:6.9.11.60+dfsg-1.6+deb12u15
+Version: 8:6.9.11.60+dfsg-1.6+deb12u16
 
 Package: init-system-helpers
 Status: install ok installed
@@ -653,7 +653,7 @@ Package: libde265-0
 Status: install ok installed
 Architecture: i386
 Source: libde265
-Version: 1.0.11-1+deb12u3
+Version: 1.0.11-1+deb12u4
 
 Package: libdebconfclient0
 Status: install ok installed
@@ -1065,7 +1065,7 @@ Package: libheif1
 Status: install ok installed
 Architecture: i386
 Source: libheif
-Version: 1.15.1-1+deb12u1
+Version: 1.15.1-1+deb12u2
 
 Package: libhogweed6
 Status: install ok installed
@@ -1292,13 +1292,13 @@ Package: libmagickcore-6.q16-6
 Status: install ok installed
 Architecture: i386
 Source: imagemagick
-Version: 8:6.9.11.60+dfsg-1.6+deb12u15
+Version: 8:6.9.11.60+dfsg-1.6+deb12u16
 
 Package: libmagickwand-6.q16-6
 Status: install ok installed
 Architecture: i386
 Source: imagemagick
-Version: 8:6.9.11.60+dfsg-1.6+deb12u15
+Version: 8:6.9.11.60+dfsg-1.6+deb12u16
 
 Package: libmd0
 Status: install ok installed
@@ -2830,13 +2830,13 @@ Package: zlib1g
 Status: install ok installed
 Architecture: i386
 Source: zlib
-Version: 1:1.2.13.dfsg-1
+Version: 1:1.2.13.dfsg-1+deb12u1
 
 Package: zlib1g-dev
 Status: install ok installed
 Architecture: i386
 Source: zlib
-Version: 1:1.2.13.dfsg-1
+Version: 1:1.2.13.dfsg-1+deb12u1
 
 Package: zstd
 Status: install ok installed
