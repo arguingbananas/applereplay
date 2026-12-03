@@ -38,7 +38,7 @@ git -C "$L" archive HEAD | tar -x -C "$N"
 # skip every file.
 git init -q "$N"
 check "the patches apply to upstream, in order" sh -c "
-    for p in '$PROJECT'/patches/linapple-*.patch; do git -C '$N' apply \"\$p\" || exit 1; done" || exit 1
+    for p in '$PROJECT'/patches/linapple-*.patch; do [ -e \"\$p\" ] || continue; git -C '$N' apply \"\$p\" || exit 1; done" || exit 1
 rm -rf "$N/.git"
 mkdir -p "$N/_doctest/doctest"
 cp "$DOCTEST" "$N/_doctest/doctest/"

@@ -75,7 +75,7 @@ if [ -d "$L/.git" ]; then
     # skip every file.
     git init -q "$T"
     check "the patches apply to upstream, in order" sh -c "
-        for p in '$PROJECT'/patches/linapple-*.patch; do git -C '$T' apply \"\$p\" || exit 1; done"
+        for p in '$PROJECT'/patches/linapple-*.patch; do [ -e \"\$p\" ] || continue; git -C '$T' apply \"\$p\" || exit 1; done"
     check "out/src/linapple has no edits beyond patches/ (save them as patches first)" \
         diff -r -q -x 'build-*' -x '.git*' "$T" "$L"
     rm -rf "$T"

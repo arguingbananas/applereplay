@@ -73,6 +73,8 @@ box() {
 
 # One value from a release file on stdin.
 val() { sed -n "s/^$1=//p" | tr -d '"'; }
+# The patches named in a release file on stdin, or "no patches".
+patches_of() { p=$(val LINAPPLE_PATCHES); echo "${p:-no patches}"; }
 
 status() {
     rel=$(box cat /etc/applereplay-release 2>/dev/null) ||
@@ -90,11 +92,11 @@ status() {
         [ "$(echo "$rel" | val $k)" = "$(echo "$want" | val $k)" ] || linapple_ok=no
     done
     if [ $linapple_ok = yes ]; then
-        echo "linapple: up to date ($(echo "$want" | val LINAPPLE_REF | cut -c1-12), $(echo "$want" | val LINAPPLE_PATCHES))"
+        echo "linapple: up to date ($(echo "$want" | val LINAPPLE_REF | cut -c1-12), $(echo "$want" | patches_of))"
     else
         echo "linapple: OUT OF DATE"
-        echo "  box:  $(echo "$rel" | val LINAPPLE_REF | cut -c1-12) $(echo "$rel" | val LINAPPLE_PATCHES)"
-        echo "  repo: $(echo "$want" | val LINAPPLE_REF | cut -c1-12) $(echo "$want" | val LINAPPLE_PATCHES)"
+        echo "  box:  $(echo "$rel" | val LINAPPLE_REF | cut -c1-12) $(echo "$rel" | patches_of)"
+        echo "  repo: $(echo "$want" | val LINAPPLE_REF | cut -c1-12) $(echo "$want" | patches_of)"
         echo "  -> tools/update-box linapple"
     fi
     pk=$(echo "$rel" | val PACKAGES_UPDATED)
@@ -143,7 +145,7 @@ linapple() {
         cd / && rm -rf /tmp/update-box
         sudo pkill -x linapple-sdl2 || true"
     wait_running
-    echo "Updated $host's linapple to $(echo "$new" | val LINAPPLE_REF | cut -c1-12) with $(echo "$new" | val LINAPPLE_PATCHES)"
+    echo "Updated $host's linapple to $(echo "$new" | val LINAPPLE_REF | cut -c1-12) with $(echo "$new" | patches_of)"
     if [ "$host" = apple@applereplay.local ]; then
         echo "Undo with: tools/update-box rollback"
     else

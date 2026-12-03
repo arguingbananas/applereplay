@@ -1,6 +1,6 @@
 # linapple's VideoStretch, as the image builds it (the pinned commit plus
 # patches/): stretching bands of whole row blocks must match the full frame,
-# which the changed-rows drawing in patches/linapple-changed-rows.patch relies
+# which linapple's changed-rows drawing (upstream since linapple#374) relies
 # on, and tests/stretch-harness.cpp's 839 cases must give the same pixels on
 # x86_64 and on the box's i386. (The division-free stretch that harness was
 # written to check is upstream since linapple#373.)
@@ -17,7 +17,7 @@ git -C "$L" archive HEAD | tar -x -C "$T/image"
 # skip every file.
 git init -q "$T/image"
 check "patches/ apply to the pinned commit" sh -c "
-    for p in '$PROJECT'/patches/linapple-*.patch; do git -C '$T/image' apply \"\$p\" || exit 1; done"
+    for p in '$PROJECT'/patches/linapple-*.patch; do [ -e \"\$p\" ] || continue; git -C '$T/image' apply \"\$p\" || exit 1; done"
 
 W=/work/out/test/stretch
 check "the harness builds" "$PROJECT/env/run" sh -c "g++ -std=c++11 -O2 -I $W/image/src \

@@ -9,7 +9,7 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$HERE/out
 SUITE=bookworm
-LINAPPLE_REF=${LINAPPLE_REF:-0dd044286ff35d30430d41814c92881f3cd69913}
+LINAPPLE_REF=${LINAPPLE_REF:-43570243b29f5468499996ae832760c973a779d2}
 
 PACKAGES="
 systemd-sysv udev dbus kmod initramfs-tools zstd plymouth fontconfig
