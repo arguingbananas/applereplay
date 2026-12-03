@@ -15,7 +15,8 @@ T=/sys/kernel/tracing
 PROBE=applereplay_fps/frame
 
 [ "$(id -u)" = 0 ] || { echo "fps: run as root (sudo fps)" >&2; exit 1; }
-pid=$(pgrep -x linapple-sdl2 | head -1) || { echo "fps: linapple-sdl2 isn't running" >&2; exit 1; }
+pid=$(pgrep -x linapple-sdl2 | head -1)
+[ -n "$pid" ] || { echo "fps: linapple-sdl2 isn't running" >&2; exit 1; }
 bin=$(readlink /proc/$pid/exe)
 command -v nm >/dev/null && command -v readelf >/dev/null ||
     { echo "fps: needs nm and readelf (binutils)" >&2; exit 1; }

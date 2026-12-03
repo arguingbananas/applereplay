@@ -278,6 +278,91 @@ kernel_out_checks() {
     kout && kcheck "out/boot/vmlinuz isn't kernel 6.1.0-57-686-pae"
 }
 check "update-box kernel says what's missing or stale in out/ before touching the box" kernel_out_checks
+
+# Failures update-box must not hide, against a second fake box: the overlay
+# apply failing on the box, and SSH dropping during a Total Replay update with
+# the kiosk stopped. The apply command runs in a real shell with a failing
+# sudo, so what reaches update-box is that command's own exit status.
+cat > "$KS/fake-ssh2" <<'FAKE'
+#!/bin/sh
+shift   # the host
+S=$FAKE_BOX
+case "$*" in
+*'update-box-overlay apply'*) sh -c "sudo() { echo 'nft: syntax error (test)' >&2; return 1; }; rm() { :; }; $*" ;;
+*'systemctl stop getty@tty1'*) echo stop >> "$S/kiosk" ;;
+*'systemctl start getty@tty1'*) echo start >> "$S/kiosk" ;;
+*'sudo cat /var/games/'*) echo 'Connection reset (test)' >&2; exit 255 ;;
+*'while read -r p'*)   # every overlay file missing; FAKE_SHORT: no answer at all
+    if [ -n "${FAKE_SHORT:-}" ]; then cat > /dev/null; else while read -r p; do echo "-  $p"; done; fi ;;
+*'cat > '*|*'tar -x'*) cat > /dev/null ;;
+*) : ;;
+esac
+FAKE
+chmod +x "$KS/fake-ssh2"
+kfake2() {  # kfake2 ARGS: update-box against the second fake box
+    rm -rf "${KS:?}/box2" "${KS:?}/out2" && mkdir -p "$KS/box2" "$KS/out2"
+    FAKE_BOX=$KS/box2 UPDATE_BOX_SSH=$KS/fake-ssh2 UPDATE_BOX_OUT=$KS/out2 UPDATE_BOX_POLL=0.05 "$U" "$@"
+}
+overlay_apply_failure_shows() {
+    rc=0; kfake2 overlay fake-box > "$KS/out.txt" 2>&1 || rc=$?
+    [ $rc = 1 ] && grep -q 'applying failed on the box' "$KS/out.txt" && grep -q 'syntax error (test)' "$KS/out.txt" &&
+        ! grep -q '^Updated' "$KS/out.txt" || { echo "exit $rc"; cat "$KS/out.txt"; return 1; }
+}
+totalreplay_failure_restarts_kiosk() {
+    echo disk > "$KS/new.hdv"
+    rc=0; TOTALREPLAY_HDV=$KS/new.hdv kfake2 totalreplay fake-box > "$KS/out.txt" 2>&1 || rc=$?
+    [ $rc != 0 ] && [ "$(tr '\n' ' ' < "$KS/box2/kiosk" 2>/dev/null)" = "stop start " ] ||
+        { echo "exit $rc, kiosk: $(tr '\n' ' ' < "$KS/box2/kiosk" 2>/dev/null)"; cat "$KS/out.txt"; return 1; }
+}
+check "update-box overlay fails, and says so, when the box rejects the update" overlay_apply_failure_shows
+check "a Total Replay update that fails with the kiosk stopped starts it again" totalreplay_failure_restarts_kiosk
+overlay_short_answer() {
+    # A box that answers for no file isn't "up to date".
+    rc=0; FAKE_SHORT=1 kfake2 overlay --check fake-box > "$KS/out.txt" 2>&1 || rc=$?
+    [ $rc = 1 ] && grep -q 'answered for 0 of the' "$KS/out.txt" || { echo "exit $rc"; cat "$KS/out.txt"; return 1; }
+}
+check "update-box overlay --check doesn't call a box that answered for no file up to date" overlay_short_answer
+
+# The release file's lines that a rollback puts back: only its own.
+release_merge_only_own() {
+    printf 'APPLEREPLAY_TREE=abc\nLINAPPLE_REF=new\nLINAPPLE_UPDATED="x"\nKERNEL=B\nPACKAGES_UPDATED="later"\n' > "$KS/release"
+    printf 'APPLEREPLAY_TREE=abc\nLINAPPLE_REF=old\nKERNEL=A\n' > "$KS/saved"
+    RELEASE=$KS/release "$KT" release-merge "$KS/saved" '^LINAPPLE_' || return 1
+    want='APPLEREPLAY_TREE=abc
+KERNEL=B
+PACKAGES_UPDATED="later"
+LINAPPLE_REF=old'
+    [ "$(cat "$KS/release")" = "$want" ] || { cat "$KS/release"; return 1; }
+}
+check "a rollback's release-merge puts back only its own lines (here linapple's)" release_merge_only_own
+
+# update-box-overlay's guard against SSH lock-out, run in a sandbox whose /etc
+# and previous-overlay are scratch directories (and whose network is its own,
+# so its nft and systemctl reach nothing): every SSH or firewall file the
+# update touched goes back, including a drop-in the update added.
+guard_undo() {  # guard_undo SCRIPT
+    G=$KS/guard
+    rm -rf "${KS:?}/guard" && mkdir -p "$G/etc/ssh/sshd_config.d" "$G/prev/etc/ssh/sshd_config.d"
+    echo new > "$G/etc/ssh/sshd_config.d/totalreplay.conf"; echo old > "$G/prev/etc/ssh/sshd_config.d/totalreplay.conf"
+    echo locks-you-out > "$G/etc/ssh/sshd_config.d/10-added.conf"
+    echo new > "$G/etc/nftables.conf"; echo old > "$G/prev/etc/nftables.conf"
+    echo untouched > "$G/etc/ssh/sshd_config.d/other.conf"
+    printf '%s\n' /etc/ssh/sshd_config.d/totalreplay.conf /etc/ssh/sshd_config.d/10-added.conf /etc/nftables.conf > "$G/prev/kept"
+    echo /etc/ssh/sshd_config.d/10-added.conf > "$G/prev/absent"
+    bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/sbin /sbin \
+        --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
+        --bind "$G/etc" /etc --tmpfs /usr/local --dir /usr/local/lib/totalreplay \
+        --bind "$G/prev" /usr/local/lib/totalreplay/previous-overlay \
+        --ro-bind "$1" /t/update-box-overlay /bin/sh /t/update-box-overlay undo-guarded > /dev/null 2>&1
+    got=$(cd "$G/etc" && for f in nftables.conf ssh/sshd_config.d/*; do printf '%s=%s ' "$f" "$(cat "$f")"; done)
+    want="nftables.conf=old ssh/sshd_config.d/other.conf=untouched ssh/sshd_config.d/totalreplay.conf=old "
+    [ "$got" = "$want" ] || { echo "after undo: $got"; echo "expected:   $want"; return 1; }
+}
+if command -v bwrap > /dev/null && bwrap --unshare-all --ro-bind / / true 2> /dev/null; then
+    check "the overlay guard undoes every SSH and firewall file the update touched, added ones too" guard_undo "$PROJECT/tools/update-box-overlay"
+else
+    echo "  skip  the overlay guard's undo (needs bwrap with user namespaces)"
+fi
 check "LINAPPLE_REF in the environment overrides the pin, as for build.sh" sh -c "
     LINAPPLE_REF=0123456789 '$PROJECT/env/linapple-src' describe | grep -qx 'LINAPPLE_REF=0123456789'"
 

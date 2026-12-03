@@ -76,6 +76,15 @@ val() { sed -n "s/^$1=//p" | tr -d '"'; }
 # The patches named in a release file on stdin, or "no patches".
 patches_of() { p=$(val LINAPPLE_PATCHES); echo "${p:-no patches}"; }
 
+# tools/update-box-kernel, the box-side helper for the kernel's swap and for
+# the release file's lines (every rollback puts back only its own); uploaded
+# each time it's needed. tools/boot-recover runs it on a stick too.
+K=/usr/local/lib/totalreplay/update-box-kernel
+upload_kernel_tool() {
+    box 'cat > /tmp/update-box-kernel.sh' < "$TOOLS/update-box-kernel"
+    box "sudo install -m 755 /tmp/update-box-kernel.sh $K && rm /tmp/update-box-kernel.sh"
+}
+
 status() {
     rel=$(box cat /etc/applereplay-release 2>/dev/null) ||
         die "$host has no /etc/applereplay-release (an image from before 2026-11-28: rewrite its stick)"
@@ -116,7 +125,7 @@ linapple() {
     sum1=$(sha256sum < "$OUT/devbuild/sdl1/linapple" | cut -d' ' -f1)
     when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     tree=$(git -C "$PROJECT" rev-parse --short=12 'HEAD^{tree}')
-    git -C "$PROJECT" diff --quiet HEAD -- || tree=$tree-dirty
+    [ -z "$(git -C "$PROJECT" status --porcelain)" ] || tree=$tree-dirty
     box 'rm -rf /tmp/update-box && mkdir /tmp/update-box'
     box 'cat > /tmp/update-box/linapple-sdl2' < "$OUT/devbuild/sdl2/linapple"
     box 'cat > /tmp/update-box/linapple-sdl1' < "$OUT/devbuild/sdl1/linapple"
@@ -156,10 +165,12 @@ linapple() {
 rollback() {
     box "test -f $PREV/linapple-sdl2 && test -f $PREV/applereplay-release" ||
         die "nothing to roll back to on $host"
+    upload_kernel_tool
+    # Only the linapple lines go back: what later updates wrote stays.
     box "set -eu
         sudo install -m 755 $PREV/linapple-sdl2 /usr/local/bin/linapple-sdl2
         sudo install -m 755 $PREV/linapple-sdl1 /usr/local/bin/linapple-sdl1
-        sudo install -m 644 $PREV/applereplay-release /etc/applereplay-release
+        sudo $K release-merge $PREV/applereplay-release '^LINAPPLE_'
         sudo rm -rf $PREV
         sudo pkill -x linapple-sdl2 || true"
     wait_running
@@ -186,6 +197,7 @@ wait_running() {
 # modules under it. Kernel fixes come with a rebuilt mach_kernel: ./build.sh,
 # ./mkimage.sh, then tools/update-box kernel.
 packages() {
+    mkdir -p "$OUT/test"   # for the box's package list, below
     box true || die "can't reach $host"
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
     echo "Fetching Debian's package lists on the box..."
@@ -195,7 +207,8 @@ packages() {
         [ -n "$k" ] || { echo "no installed kernel package found" >&2; exit 1; }
         sudo apt-mark hold $k >/dev/null; echo "kernel packages held: $(apt-mark showhold | tr "\n" " ")"' ||
         die "couldn't hold the kernel packages; not upgrading"
-    plan=$(box 'apt-get -s upgrade --with-new-pkgs 2>/dev/null' | sed -n 's/^Inst \([^ ]*\) .*(\([^ ]*\) .*/\1 \2/p')
+    sim=$(box 'apt-get -s upgrade --with-new-pkgs 2>&1') || { echo "$sim" | tail -5 >&2; die "apt couldn't work out the upgrade on $host"; }
+    plan=$(echo "$sim" | sed -n 's/^Inst \([^ ]*\) .*(\([^ ]*\) .*/\1 \2/p')
     n=$(echo "$plan" | grep -c . || true)
     box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
     echo "Fixed vulnerabilities the box lacks now:"
@@ -274,8 +287,11 @@ logo/BootLogo.png /usr/share/plymouth/themes/applereplay/BootLogo.png"
 # the box's /usr/local/lib/totalreplay/overlay.sha256 (the image's lists
 # overlay/ only; an update adds the extras).
 overlay_manifest() {
-    (cd "$PROJECT/overlay" && find . -type f | LC_ALL=C sort | while read -r f; do
-        echo "$(sha256sum < "$f" | cut -d' ' -f1)  ${f#.}"
+    # The files git knows or would add (not ignored ones such as editor
+    # backups), as they are in the working tree.
+    (cd "$PROJECT/overlay" && git ls-files -co --exclude-standard | LC_ALL=C sort | while read -r f; do
+        [ -f "$f" ] || continue   # deleted, not yet committed
+        echo "$(sha256sum < "$f" | cut -d' ' -f1)  /$f"
     done)
     echo "$OVERLAY_EXTRAS" | while read -r src dst; do
         echo "$(sha256sum < "$PROJECT/$src" | cut -d' ' -f1)  $dst"
@@ -289,6 +305,9 @@ overlay() {
     box 'sudo install -m 755 /tmp/update-box-overlay /usr/local/lib/totalreplay/update-box-overlay && rm /tmp/update-box-overlay'
     O=/usr/local/lib/totalreplay/update-box-overlay
     if [ -n "$rollback_overlay" ]; then
+        P=/usr/local/lib/totalreplay/previous-overlay
+        upload_kernel_tool
+        box "if [ -f $P/etc/applereplay-release ]; then sudo $K release-merge $P/etc/applereplay-release '^OVERLAY_UPDATED='; fi"
         box "sudo $O rollback"
         box 'pgrep -x linapple-sdl2 >/dev/null' || wait_running
         return 0
@@ -300,6 +319,8 @@ overlay() {
     # and the manifest its image or last overlay update left, if any.
     # The boot partition is mounted for this (noauto), and unmounted after.
     cut -c67- "$W/manifest" | box 'sudo sh -c "m=; mountpoint -q /boot/atv || { mount /boot/atv && m=1; }; while read -r p; do if [ -f \"\$p\" ]; then echo \"\$(sha256sum < \"\$p\" | cut -d\" \" -f1)  \$p\"; else echo \"-  \$p\"; fi; done; [ -z \"\$m\" ] || umount /boot/atv"' > "$W/box"
+    [ "$(grep -c . "$W/box")" = "$(grep -c . "$W/manifest")" ] ||
+        die "$host answered for $(grep -c . "$W/box") of the $(grep -c . "$W/manifest") files; can't tell what's up to date"
     box 'cat /usr/local/lib/totalreplay/overlay.sha256 2>/dev/null' > "$W/box-manifest" || true
     # Changed or missing on the box; and removed from overlay/ since the box's
     # manifest (only boxes with one: images from 2026-11-29 on).
@@ -335,7 +356,7 @@ EOF
 
     when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     tree=$(git -C "$PROJECT" rev-parse --short=12 'HEAD^{tree}')
-    git -C "$PROJECT" diff --quiet HEAD -- overlay || tree=$tree-dirty
+    [ -z "$(git -C "$PROJECT" status --porcelain -- overlay)" ] || tree=$tree-dirty
     echo "$when from tree $tree: $n installed, $r deleted by tools/update-box" > "$W/stamp"
     mkdir -p "$W/files"
     while read -r p; do
@@ -346,7 +367,7 @@ EOF
     done < "$W/install"
     box 'rm -rf /tmp/update-box-overlay.d && mkdir /tmp/update-box-overlay.d'
     tar -C "$W" -cf - files install removed plan manifest stamp | box 'tar -x -C /tmp/update-box-overlay.d'
-    out=$(box "sudo $O apply /tmp/update-box-overlay.d; rm -rf /tmp/update-box-overlay.d" 2>&1) ||
+    out=$(box "sudo $O apply /tmp/update-box-overlay.d; rc=\$?; rm -rf /tmp/update-box-overlay.d; exit \$rc" 2>&1) ||
         { echo "$out" >&2; die "applying failed on the box (what was installed is kept for: tools/update-box overlay --rollback)"; }
     echo "$out" | grep -v '^GUARDED$' | sed 's/^/  /' || true
     if echo "$out" | grep -qx GUARDED; then
@@ -377,11 +398,15 @@ EOF
 # moves on.
 TRDISK=/var/games/apple2/total-replay.hdv
 TRPREV=/usr/local/lib/totalreplay/previous-totalreplay
+# kiosk_stop: the kiosk (tty1's login, X, linapple) stopped. Until kiosk_start,
+# any exit starts it again, so a failure never leaves the TV blank.
 kiosk_stop() {
+    trap 'box "sudo systemctl start getty@tty1" >/dev/null 2>&1 || true' EXIT
     box 'sudo systemctl stop getty@tty1; i=0; while pgrep -x linapple-sdl2 >/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done; ! pgrep -x linapple-sdl2 >/dev/null' ||
         die "linapple didn't stop"
 }
 kiosk_start() {
+    trap - EXIT
     box 'sudo systemctl start getty@tty1'
     wait_running
 }
@@ -398,9 +423,10 @@ totalreplay() {
     if [ -n "$rollback_overlay" ]; then
         box "test -f $TRPREV/total-replay.hdv" || die "nothing to roll back to on $host"
         kiosk_stop
+        upload_kernel_tool
         box "set -eu
             sudo install -o apple -g apple -m 644 $TRPREV/total-replay.hdv $TRDISK
-            sudo install -m 644 $TRPREV/applereplay-release /etc/applereplay-release
+            sudo $K release-merge $TRPREV/applereplay-release '^TOTALREPLAY_'
             sudo rm -rf $TRPREV"
         kiosk_start
         echo "Rolled $host's Total Replay back to the disk it had before"
@@ -470,13 +496,6 @@ totalreplay() {
 # mach_kernel.prev and com.apple.Boot.plist.prev, which is what --rollback,
 # and tools/boot-recover on a stick whose box won't boot, put back.
 BOOTP=/boot/atv
-# The swap itself (in pairs, safe at every step) is tools/update-box-kernel,
-# uploaded each time, as tools/boot-recover runs it on a stick.
-K=/usr/local/lib/totalreplay/update-box-kernel
-upload_kernel_tool() {
-    box 'cat > /tmp/update-box-kernel.sh' < "$TOOLS/update-box-kernel"
-    box "sudo install -m 755 /tmp/update-box-kernel.sh $K && rm /tmp/update-box-kernel.sh"
-}
 # reboot_box: reboot and wait until the box answers from a new boot (its
 # boot ID changed), within UPDATE_BOX_REBOOT_WAIT seconds (5 minutes). A box
 # still shutting down answers with the old ID, which doesn't count.
@@ -532,8 +551,10 @@ kernel() {
     [ "$root" = "$(box findmnt -no PARTUUID /)" ] || die "out/com.apple.Boot.plist names root PARTUUID $root, not the box's"
     new_mk=$(sha256sum < "$MK" | cut -d' ' -f1)
     new_pl=$(sha256sum < "$PL" | cut -d' ' -f1)
-    have=$(box "sudo sh -c 'mount $BOOTP; sha256sum < $BOOTP/mach_kernel | cut -d\" \" -f1; sha256sum < $BOOTP/com.apple.Boot.plist | cut -d\" \" -f1; umount $BOOTP'")
+    # The boot partition mounted only if it isn't already (and unmounted only then).
+    have=$(box "sudo sh -c 'm=; mountpoint -q $BOOTP || { mount $BOOTP && m=1; }; sha256sum < $BOOTP/mach_kernel | cut -d\" \" -f1; sha256sum < $BOOTP/com.apple.Boot.plist | cut -d\" \" -f1; [ -z \"\$m\" ] || umount $BOOTP'") || true
     have_mk=$(echo "$have" | sed -n 1p) have_pl=$(echo "$have" | sed -n 2p)
+    [ ${#have_mk} = 64 ] && [ ${#have_pl} = 64 ] || die "couldn't read $host's $BOOTP/mach_kernel and com.apple.Boot.plist"
     running=$(box uname -r)
     modules=$(box "test -d /lib/modules/$kver && dpkg-query -W -f '\${Version}' linux-image-$kver 2>/dev/null || true")
     echo "box: kernel $running, mach_kernel $(echo "$have_mk" | cut -c1-12), flags $(echo "$have_pl" | cut -c1-12)"

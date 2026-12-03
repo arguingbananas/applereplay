@@ -50,7 +50,9 @@ ssh-keygen -A -f "$OUT/hostkeys"
 # start of its SHA-256 so an edited patch shows.
 commit=$(git -C "$HERE" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 tree=$(git -C "$HERE" rev-parse --short=12 'HEAD^{tree}' 2>/dev/null || echo unknown)
-if ! git -C "$HERE" diff --quiet HEAD -- 2>/dev/null; then
+# Dirty: tracked files changed, or files git doesn't know yet (an overlay file
+# or patch not yet added still goes into the image).
+if [ -n "$(git -C "$HERE" status --porcelain 2>/dev/null)" ]; then
     commit=$commit-dirty
     tree=$tree-dirty
 fi

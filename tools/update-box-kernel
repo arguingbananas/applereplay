@@ -21,6 +21,11 @@
 #   update-box-kernel release-restore   the kept kernel lines back, the rest
 #                         of the release file (later linapple, overlay, package
 #                         or Total Replay updates) left as it is
+#   update-box-kernel release-merge SAVED REGEX
+#                         the release file's lines matching REGEX (an extended
+#                         regular expression) replaced by SAVED's: how every
+#                         rollback (linapple, overlay, Total Replay, kernel)
+#                         puts back only its own lines
 # BOOT is the boot partition's directory (default /boot/atv, mounted for the
 # command and unmounted after unless MOUNT=0 or it was mounted already).
 # RELEASE, KEPT and MODULES (the release file, where release-keep keeps its
@@ -193,11 +198,13 @@ release_keep() {
     grep -E "$KLINES" "$RELEASE" > "$KEPT.new" || true
     mv "$KEPT.new" "$KEPT"
 }
-release_write() {  # release_write LINES_FILE: the release file's kernel lines replaced by these
-    grep -v -E "$KLINES" "$RELEASE" > "$RELEASE.new" || true
-    cat "$1" >> "$RELEASE.new"
+release_merge() {  # release_merge FILE REGEX: the release file's REGEX lines replaced by FILE's
+    { grep -v -E "$2" "$RELEASE" || true; grep -E "$2" "$1" || true; } > "$RELEASE.new"
     chmod 644 "$RELEASE.new"
     mv "$RELEASE.new" "$RELEASE"
+}
+release_write() {  # release_write LINES_FILE: the release file's kernel lines replaced by these
+    release_merge "$1" "$KLINES"
 }
 release_set() {
     lines=$(mktemp)
@@ -218,7 +225,7 @@ release_restore() {
     rmdir "$(dirname "$KEPT")" 2>/dev/null || true
 }
 
-usage="usage: update-box-kernel install DIR MK_SHA256 PL_SHA256 | rollback | has-prev | modules KVER DEBIAN_VERSION | release-keep | release-set KVER DEBIAN_VERSION NOTE | release-restore"
+usage="usage: update-box-kernel install DIR MK_SHA256 PL_SHA256 | rollback | has-prev | modules KVER DEBIAN_VERSION | release-keep | release-set KVER DEBIAN_VERSION NOTE | release-restore | release-merge SAVED REGEX"
 case ${1:-}:$# in
 install:4) boot_open; install_new "$2" "$3" "$4" ;;
 rollback:1) boot_open; rollback ;;
@@ -227,5 +234,6 @@ modules:3) modules "$2" "$3" ;;
 release-keep:1) release_keep ;;
 release-set:4) release_set "$2" "$3" "$4" ;;
 release-restore:1) release_restore ;;
+release-merge:3) [ -f "$2" ] || fail "no $2"; release_merge "$2" "$3" ;;
 *) fail "$usage" ;;
 esac
