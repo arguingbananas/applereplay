@@ -30,8 +30,10 @@ a hostile network or for people you don't trust near the box.
   game, and anyone who can reach the USB stick can read or replace it.
 - **Updates don't install themselves.** The image is a snapshot of Debian 12
   from the day you built it. To pick up Debian's security fixes, rebuild and
-  rewrite the stick, or run `sudo apt update && sudo apt upgrade` on the box
-  over SSH. `env/vuln-check` lists the known vulnerabilities in your built
-  image that Debian has already fixed.
+  rewrite the stick, or update the running box over SSH without losing its
+  saves: `tools/update-box packages` for Debian's packages, and, since the box
+  boots the kernel built into its `mach_kernel`, a rebuild followed by
+  `tools/update-box kernel` for the kernel's. `env/vuln-check` lists the known
+  vulnerabilities in your built image that Debian has already fixed.
 - **The emulator** runs as the unprivileged user `apple`, and is built without
   its FTP client, so it opens no network connections.

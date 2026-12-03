@@ -11,7 +11,7 @@
 #                                      vulnerabilities it lacks fixes for
 #   tools/update-box packages [host]   upgrade the box's Debian packages,
 #                                      except the kernel (it boots the one in
-#                                      mach_kernel: a new kernel needs a new stick)
+#                                      mach_kernel: see kernel below)
 #   tools/update-box overlay --check [host]
 #                                      which of overlay/'s files differ on the
 #                                      box, and what each change would need
@@ -47,7 +47,7 @@ set -eu
 
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 PROJECT=$(dirname "$TOOLS")
-OUT=$PROJECT/out
+OUT=${UPDATE_BOX_OUT:-$PROJECT/out}   # another out/, for tests
 cmd=${1:-}
 [ $# -gt 0 ] && shift
 check_only=
@@ -99,7 +99,7 @@ status() {
     fi
     pk=$(echo "$rel" | val PACKAGES_UPDATED)
     [ -z "$pk" ] || echo "packages: last upgraded $pk"
-    echo "Debian packages: tools/update-box packages --check. The kernel and overlay/ still need a new stick."
+    echo "Also: tools/update-box packages --check, overlay --check, totalreplay --check and kernel --check."
 }
 
 linapple() {
@@ -181,7 +181,8 @@ wait_running() {
 # The box's Debian packages. The kernel packages are held: the box boots the
 # kernel built into mach_kernel, so an upgraded kernel package would not run,
 # and an update within the same ABI would replace the running kernel's
-# modules under it. Kernel fixes come with a new stick (NOTES, Kernel).
+# modules under it. Kernel fixes come with a rebuilt mach_kernel: ./build.sh,
+# ./mkimage.sh, then tools/update-box kernel.
 packages() {
     box true || die "can't reach $host"
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
@@ -236,11 +237,12 @@ packages() {
 # kiosk: restart it (X too); triggerhappy, journald, service:NAME: restart
 # that; daemon-reload, udev: reload; firewall, ssh: apply under a guard that
 # undoes them unless a new SSH login works; sudoers: checked with visudo;
-# nextboot: takes effect at the next boot; stick: only with a new stick (it
-# goes into the initramfs); none: nothing to do.
+# nextboot: takes effect at the next boot; mach_kernel: goes into the
+# initramfs, so only with a rebuilt mach_kernel (tools/update-box kernel);
+# none: nothing to do.
 overlay_actions() {
     case $1 in
-    /etc/initramfs-tools/* | /etc/plymouth/* | /usr/share/plymouth/*) echo "stick $1" ;;
+    /etc/initramfs-tools/* | /etc/plymouth/* | /usr/share/plymouth/*) echo "mach_kernel $1" ;;
     /usr/local/lib/totalreplay/* | /usr/local/bin/totalreplay-kiosk | /etc/X11/* | /etc/asound.conf) echo "kiosk $1" ;;
     /etc/triggerhappy/*) echo "triggerhappy $1" ;;
     /etc/systemd/system/triggerhappy.service.d/*) echo "daemon-reload $1"; echo "triggerhappy $1" ;;
@@ -321,8 +323,8 @@ overlay() {
     done <<EOF
 $(cat "$W/install" "$W/removed")
 EOF
-    if grep -q '^stick ' "$W/plan"; then
-        echo "  Files marked stick only take effect with a new stick (the initramfs and boot splash come with mach_kernel)."
+    if grep -q '^mach_kernel ' "$W/plan"; then
+        echo "  Files marked mach_kernel go into the initramfs, so they take effect only with a rebuilt mach_kernel: ./build.sh, ./mkimage.sh, then tools/update-box kernel."
     fi
     if grep -q '^nextboot ' "$W/plan"; then
         echo "  Files marked nextboot take effect at the box's next boot."
@@ -506,12 +508,21 @@ kernel() {
         return 0
     fi
     MK=$OUT/mach_kernel PL=$OUT/com.apple.Boot.plist
-    [ -f "$MK" ] && [ -f "$PL" ] || die "no out/mach_kernel or out/com.apple.Boot.plist: run ./build.sh and ./mkimage.sh"
-    [ -n "$(find "$MK" -newer "$OUT/rootfs.tar")" ] || die "out/mach_kernel is older than out/rootfs.tar: run ./mkimage.sh"
+    for f in rootfs.tar boot/vmlinuz boot/initrd; do
+        [ -f "$OUT/$f" ] || die "no out/$f: run ./build.sh, then ./mkimage.sh"
+    done
+    [ -f "$MK" ] && [ -f "$PL" ] || die "no out/mach_kernel or out/com.apple.Boot.plist: run ./mkimage.sh"
+    # mach_kernel is made by ./mkimage.sh from the kernel and initramfs that
+    # ./build.sh wrote with the rootfs: it must be newer than all three.
+    for f in rootfs.tar boot/vmlinuz boot/initrd; do
+        [ -n "$(find "$MK" -newer "$OUT/$f")" ] || die "out/mach_kernel is older than out/$f: run ./mkimage.sh"
+    done
     # The kernel inside: the build's own record of it, and the vmlinuz that went in.
-    rel=$(tar -xOf "$OUT/rootfs.tar" ./etc/applereplay-release)
+    rel=$(tar -xOf "$OUT/rootfs.tar" ./etc/applereplay-release 2>/dev/null) ||
+        die "out/rootfs.tar has no /etc/applereplay-release (built before 2026-11-28?): run ./build.sh and ./mkimage.sh"
     kver=$(echo "$rel" | val KERNEL)
     kdeb=$(echo "$rel" | val KERNEL_DEBIAN)
+    [ -n "$kver" ] && [ -n "$kdeb" ] || die "out/rootfs.tar's release file names no KERNEL and KERNEL_DEBIAN: run ./build.sh and ./mkimage.sh"
     file -b "$OUT/boot/vmlinuz" | grep -q "version $kver " ||
         die "out/boot/vmlinuz isn't kernel $kver, which out/rootfs.tar names"
     # The flags must name the box's own root partition, or it won't boot.

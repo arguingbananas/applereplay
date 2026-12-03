@@ -247,6 +247,37 @@ kernel_reboot_old_boot_never_counts() {
 }
 check "update-box waits for a new boot after rebooting, not the old system still answering" kernel_reboot_waits_for_new_boot
 check "update-box gives up at its deadline when the box answers only from the old boot" kernel_reboot_old_boot_never_counts
+
+# update-box kernel's checks of out/ before it touches the box: a clear
+# message for each way the build can be missing or out of order.
+kout() {  # kout: a fake out/ with a consistent build, mach_kernel made last
+    rm -rf "${KS:?}/fake-out" && mkdir -p "$KS/fake-out/boot" "$KS/fake-out/rel/etc"
+    printf 'KERNEL=6.1.0-57-686-pae\nKERNEL_DEBIAN=6.1.192-3\n' > "$KS/fake-out/rel/etc/applereplay-release"
+    tar -C "$KS/fake-out/rel" -cf "$KS/fake-out/rootfs.tar" ./etc/applereplay-release
+    : > "$KS/fake-out/boot/vmlinuz"; : > "$KS/fake-out/boot/initrd"
+    touch -d '1 hour ago' "$KS/fake-out/rootfs.tar" "$KS/fake-out/boot/vmlinuz" "$KS/fake-out/boot/initrd"
+    : > "$KS/fake-out/mach_kernel"; : > "$KS/fake-out/com.apple.Boot.plist"
+}
+kcheck() {  # kcheck MESSAGE: update-box kernel --check stops with MESSAGE
+    rc=0
+    FAKE_BOX=$KS/box UPDATE_BOX_SSH=$KS/fake-ssh UPDATE_BOX_OUT=$KS/fake-out "$U" kernel --check fake-box > "$KS/out.txt" 2>&1 || rc=$?
+    [ $rc = 1 ] && grep -qF "$1" "$KS/out.txt" || { echo "exit $rc, wanted: $1"; cat "$KS/out.txt"; return 1; }
+}
+kernel_out_checks() {
+    mkdir -p "$KS/box"
+    kout && rm "$KS/fake-out/rootfs.tar" && kcheck "no out/rootfs.tar: run ./build.sh" || return 1
+    kout && rm "$KS/fake-out/mach_kernel" && kcheck "no out/mach_kernel or out/com.apple.Boot.plist: run ./mkimage.sh" || return 1
+    kout && touch "$KS/fake-out/boot/initrd" && kcheck "out/mach_kernel is older than out/boot/initrd" || return 1
+    kout && tar -C "$KS/fake-out" -cf "$KS/fake-out/rootfs.tar" boot && touch -d '1 hour ago' "$KS/fake-out/rootfs.tar" &&
+        kcheck "out/rootfs.tar has no /etc/applereplay-release" || return 1
+    kout && printf 'APPLEREPLAY_TREE=abc\n' > "$KS/fake-out/rel/etc/applereplay-release" &&
+        tar -C "$KS/fake-out/rel" -cf "$KS/fake-out/rootfs.tar" ./etc/applereplay-release && touch -d '1 hour ago' "$KS/fake-out/rootfs.tar" &&
+        kcheck "names no KERNEL and KERNEL_DEBIAN" || return 1
+    # A consistent build gets past these checks (to the vmlinuz check, which
+    # this empty file fails).
+    kout && kcheck "out/boot/vmlinuz isn't kernel 6.1.0-57-686-pae"
+}
+check "update-box kernel says what's missing or stale in out/ before touching the box" kernel_out_checks
 check "LINAPPLE_REF in the environment overrides the pin, as for build.sh" sh -c "
     LINAPPLE_REF=0123456789 '$PROJECT/env/linapple-src' describe | grep -qx 'LINAPPLE_REF=0123456789'"
 

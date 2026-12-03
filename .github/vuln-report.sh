@@ -58,9 +58,10 @@ awk '{ count[$2]++; if (count[$2] <= 10) ids[$2] = ids[$2] (ids[$2] ? ", " : "")
 echo
 echo "What to do: rebuild (\`./build.sh && ./mkimage.sh\`), check it, run \`env/vuln-check --record\`"
 echo "and commit \`docs/image-packages.status\`. A box that is already running gets the same fixes"
-echo "from \`sudo apt update && sudo apt upgrade\`, except the kernel's: the box boots the kernel built"
-echo "into mach_kernel on its boot partition, so a kernel fix needs a new image (\`linux-libc-dev\` here"
-echo "stands for the kernel). See SECURITY.md."
+echo "from \`tools/update-box packages\`, except the kernel's: the box boots the kernel built into"
+echo "mach_kernel on its boot partition, so a kernel fix needs the rebuilt image's mach_kernel, which"
+echo "\`tools/update-box kernel\` puts on the box (\`linux-libc-dev\` here stands for the kernel)."
+echo "See SECURITY.md."
 echo
 echo "Details for each identifier: https://security-tracker.debian.org/tracker/"
 kernel_note
