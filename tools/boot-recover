@@ -6,11 +6,14 @@
 # and com.apple.Boot.plist.prev back in place of the new ones, so the box
 # boots what it did before; the root partition, and Total Replay's saves on
 # it, are left alone. No root needed: it mounts through udisks, as the desktop
-# does. Then unplug the stick (udisksctl power-off -b /dev/sdX first) and
-# boot the box. Afterwards the box's /etc/applereplay-release still names the
-# new kernel: run tools/update-box status, and tools/update-box kernel again
-# once the cause is fixed.
+# does. If it stops partway (the stick pulled, a full partition), run it again:
+# the .prev files are deleted only once the previous pair is back and checked.
+# Then unplug the stick (udisksctl power-off -b /dev/sdX first) and boot the
+# box. Afterwards the box's /etc/applereplay-release still names the new
+# kernel: run tools/update-box status, and tools/update-box kernel again once
+# the cause is fixed.
 set -eu
+TOOLS=$(cd "$(dirname "$0")" && pwd)
 dev=${1:-}
 die() { echo "boot-recover: $*" >&2; exit 1; }
 [ -b "$dev" ] || die "usage: tools/boot-recover /dev/sdX (the stick from the box)"
@@ -18,23 +21,16 @@ die() { echo "boot-recover: $*" >&2; exit 1; }
 part=$(lsblk -lnpo NAME,PARTLABEL "$dev" | awk '$2 == "boot" { print $1; exit }')
 [ -n "$part" ] || die "$dev has no partition labelled boot: not an applereplay stick"
 mnt=$(lsblk -no MOUNTPOINT "$part")
-mounted_here=
 if [ -z "$mnt" ]; then
     udisksctl mount -b "$part" >/dev/null
+    # Unmounted again however this ends, so the stick can be pulled safely.
+    trap 'sync; udisksctl unmount -b "$part" >/dev/null || echo "boot-recover: unmount $part before pulling the stick" >&2' EXIT
     mnt=$(lsblk -no MOUNTPOINT "$part")
-    mounted_here=1
 fi
 [ -n "$mnt" ] || die "couldn't mount $part"
-for f in mach_kernel com.apple.Boot.plist; do
-    [ -f "$mnt/$f.prev" ] || die "no $f.prev on the stick: nothing to recover to (rewrite the stick)"
-done
-for f in mach_kernel com.apple.Boot.plist; do
-    cp "$mnt/$f.prev" "$mnt/$f.new"
-    sync
-    mv "$mnt/$f.new" "$mnt/$f"
-    rm "$mnt/$f.prev"
-done
-sync
+BOOT=$mnt MOUNT=0 "$TOOLS/update-box-kernel" has-prev ||
+    die "no mach_kernel.prev and com.apple.Boot.plist.prev on the stick: nothing to recover to (rewrite the stick)"
+BOOT=$mnt MOUNT=0 "$TOOLS/update-box-kernel" rollback ||
+    die "the previous files didn't all go back; the .prev files are still there: run this again"
 echo "boot-recover: the previous mach_kernel and boot flags are back on $part"
-if [ -n "$mounted_here" ]; then udisksctl unmount -b "$part" >/dev/null; fi
 echo "boot-recover: now: udisksctl power-off -b $dev, unplug it, and boot the box"
