@@ -16,6 +16,7 @@ if [ "${1:-}" = describe ]; then
     echo "LINAPPLE_REF=${LINAPPLE_REF:-$(sed -n 's/^LINAPPLE_REF=\${LINAPPLE_REF:-\(.*\)}$/\1/p' "$PROJECT/build.sh")}"
     # Each patch with the first 12 hex digits of its SHA-256, so an edited one shows.
     patches=$(cd "$PROJECT/patches" && for p in linapple-*.patch; do
+        [ -e "$p" ] || continue   # none at all
         printf '%s:%s ' "$p" "$(sha256sum < "$p" | cut -c1-12)"
     done)
     echo "LINAPPLE_PATCHES=\"${patches% }\""
@@ -33,4 +34,7 @@ if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" != "$REF" ]; then
 fi
 git -C "$SRC" reset -q --hard
 git -C "$SRC" clean -qfdx
-for p in "$PROJECT"/patches/linapple-*.patch; do git -C "$SRC" apply "$p"; done
+for p in "$PROJECT"/patches/linapple-*.patch; do
+    [ -e "$p" ] || continue   # no patches: upstream as it is
+    git -C "$SRC" apply "$p"
+done
