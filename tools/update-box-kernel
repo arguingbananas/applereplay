@@ -1,0 +1,143 @@
+#!/bin/sh
+# Replace the box's mach_kernel and com.apple.Boot.plist as a pair, so that a
+# failure at any step leaves a partition that boots. Run as root on the box by
+# tools/update-box kernel, and on the build host (no root) by tools/boot-recover:
+#   update-box-kernel install DIR MK_SHA256 PL_SHA256
+#                         DIR's mach_kernel and plist in place of the current
+#                         ones, which are kept as mach_kernel.prev and
+#                         com.apple.Boot.plist.prev
+#   update-box-kernel rollback   the .prev files back in place (and deleted)
+#   update-box-kernel has-prev   exit 0 when both .prev files are there
+# BOOT is the boot partition's directory (default /boot/atv, mounted for the
+# command and unmounted after unless MOUNT=0 or it was mounted already).
+#
+# The order of the steps is what makes it safe:
+#   1. Every file the swap needs is written under a temporary name (*.new,
+#      *.prev.new) and synced; the hashes are checked. Nothing live has changed,
+#      so a failure here is undone by deleting the temporary files.
+#   2. The .prev files are renamed into place, then a marker file
+#      (update-box-kernel.swap) is written: from here on the .prev files are
+#      complete, and the marker says the live pair may not be.
+#   3. The live files are renamed over, synced and their hashes checked. A
+#      failure puts the .prev files back the same way (copy, sync, rename).
+#   4. The marker is deleted.
+# install refuses to run while the marker is there (an update that was cut off,
+# by a power cut for instance): the live pair may be half new, and a .prev made
+# from it would not boot. rollback can always run again: it deletes the .prev
+# files and the marker only after the live files are checked.
+# Exit status: 0 done; 1 failed, nothing live changed (or put back as it was);
+# 2 failed and the live files may not be a pair (see the message).
+set -eu
+BOOT=${BOOT:-/boot/atv}
+MOUNT=${MOUNT:-1}
+FILES="mach_kernel com.apple.Boot.plist"
+MARK=update-box-kernel.swap
+
+say() { echo "update-box-kernel: $*" >&2; }
+fail() { say "$*"; exit 1; }
+sum() { sha256sum < "$1" | cut -d' ' -f1; }
+
+mounted_here=
+finish() {
+    rc=$?
+    for f in $FILES; do rm -f "$BOOT/$f.new" "$BOOT/$f.prev.new"; done
+    if [ -n "$mounted_here" ]; then sync; umount "$BOOT" || rc=2; fi
+    exit $rc
+}
+trap finish EXIT
+if [ "$MOUNT" = 1 ] && ! mountpoint -q "$BOOT"; then
+    mount "$BOOT" || fail "couldn't mount $BOOT"
+    mounted_here=1
+fi
+[ -d "$BOOT" ] || fail "no directory $BOOT"
+
+# copy_checked SRC DST SHA256: DST.new written, synced, checked
+copy_checked() {
+    cp "$1" "$2" || return 1
+    sync
+    [ "$(sum "$2")" = "$3" ] || { say "$2 isn't what was copied (disk full, or a bad stick?)"; return 1; }
+}
+
+# put_back: the .prev pair back in place of the live files (step 3 of rollback,
+# and the undo of a failed install). Returns non-zero if it didn't work.
+put_back() {
+    for f in $FILES; do
+        copy_checked "$BOOT/$f.prev" "$BOOT/$f.new" "$(sum "$BOOT/$f.prev")" || return 1
+    done
+    for f in $FILES; do mv "$BOOT/$f.new" "$BOOT/$f" || return 1; done
+    sync
+    for f in $FILES; do
+        [ "$(sum "$BOOT/$f")" = "$(sum "$BOOT/$f.prev")" ] || return 1
+    done
+}
+
+has_prev() {
+    for f in $FILES; do [ -f "$BOOT/$f.prev" ] || return 1; done
+}
+
+install_new() {
+    dir=$1 want_mk=$2 want_pl=$3
+    [ ! -e "$BOOT/$MARK" ] ||
+        fail "an earlier update of $BOOT didn't finish (it has $MARK): run tools/update-box kernel --rollback first"
+    for f in $FILES; do
+        [ -f "$BOOT/$f" ] || fail "no $BOOT/$f"
+        [ -f "$dir/$f" ] || fail "no $dir/$f"
+    done
+    [ "$(sum "$dir/mach_kernel")" = "$want_mk" ] && [ "$(sum "$dir/com.apple.Boot.plist")" = "$want_pl" ] ||
+        fail "the new files arrived damaged"
+
+    # 1. Everything under temporary names, checked. Nothing live changes.
+    for f in $FILES; do
+        copy_checked "$BOOT/$f" "$BOOT/$f.prev.new" "$(sum "$BOOT/$f")" ||
+            fail "couldn't keep a copy of $f; nothing was changed"
+        copy_checked "$dir/$f" "$BOOT/$f.new" "$(sum "$dir/$f")" ||
+            fail "couldn't write the new $f; nothing was changed"
+    done
+    # 2. The .prev pair in place, then the marker.
+    for f in $FILES; do
+        mv "$BOOT/$f.prev.new" "$BOOT/$f.prev" || fail "couldn't keep a copy of $f; nothing live was changed"
+    done
+    sync
+    : > "$BOOT/$MARK" || fail "couldn't write $BOOT/$MARK; nothing live was changed"
+    sync
+    # 3. The live pair.
+    ok=1
+    for f in $FILES; do mv "$BOOT/$f.new" "$BOOT/$f" || { ok=; break; }; done
+    sync
+    if [ -n "$ok" ]; then
+        for f in $FILES; do
+            [ "$(sum "$BOOT/$f")" = "$(sum "$dir/$f")" ] || ok=
+        done
+    fi
+    if [ -z "$ok" ]; then
+        if put_back; then
+            rm -f "$BOOT/$MARK"; sync
+            fail "the new files didn't go in; the previous ones are back in place"
+        fi
+        say "the new files didn't go in, and putting the previous ones back failed too."
+        say "Don't reboot: run tools/update-box kernel --rollback (or tools/boot-recover on the stick)."
+        exit 2
+    fi
+    # 4. Done.
+    rm -f "$BOOT/$MARK"
+    sync
+}
+
+rollback() {
+    has_prev || fail "no mach_kernel.prev and com.apple.Boot.plist.prev in $BOOT: nothing to roll back to"
+    if ! put_back; then
+        say "putting the previous files back failed; the .prev files are still there."
+        say "Don't reboot: fix the cause (space, the stick) and run the same command again."
+        exit 2
+    fi
+    rm -f "$BOOT/$MARK"
+    for f in $FILES; do rm -f "$BOOT/$f.prev"; done
+    sync
+}
+
+case ${1:-} in
+install) [ $# -eq 4 ] || fail "usage: update-box-kernel install DIR MK_SHA256 PL_SHA256"; install_new "$2" "$3" "$4" ;;
+rollback) rollback ;;
+has-prev) has_prev ;;
+*) fail "usage: update-box-kernel install DIR MK_SHA256 PL_SHA256 | rollback | has-prev" ;;
+esac
