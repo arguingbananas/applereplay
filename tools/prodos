@@ -184,7 +184,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    # Bad input (a damaged disk, not ProDOS, the wrong size) is exit 2, as the
+    # usage says: update-box reads 1 as "built, some saves not carried".
     try:
         sys.exit(main(sys.argv))
-    except ValueError as e:
-        sys.exit(f"prodos: {e}")
+    except (ValueError, struct.error, IndexError, OSError) as e:
+        print(f"prodos: {e or type(e).__name__}", file=sys.stderr)
+        sys.exit(2)

@@ -105,9 +105,17 @@ confirm)
     echo "confirmed"
     ;;
 undo-guarded)
-    for f in /etc/nftables.conf /etc/ssh/sshd_config.d/totalreplay.conf; do
-        [ -e "$PREV$f" ] && cp -p "$PREV$f" "$f"
-    done
+    # Every SSH or firewall file the update touched: the kept ones back, the
+    # ones it added (listed in absent) deleted, whatever their names.
+    if [ -f $PREV/kept ]; then
+        grep -E '^(/etc/ssh/|/etc/nftables\.conf$)' $PREV/kept | while read -r f; do
+            if grep -qxF "$f" $PREV/absent 2>/dev/null; then
+                rm -f "$f"
+            elif [ -e "$PREV$f" ]; then
+                cp -p "$PREV$f" "$f"
+            fi
+        done
+    fi
     nft -f /etc/nftables.conf || true
     systemctl reload ssh || true
     echo "undid the SSH and firewall settings"
@@ -117,6 +125,10 @@ rollback)
     systemctl stop $GUARD.timer 2>/dev/null || true
     if grep -q "^$BOOT/" $PREV/kept; then boot_mount; fi
     while read -r p; do
+        # The release file's OVERLAY_UPDATED line is put back by update-box
+        # (update-box-kernel release-merge), so that what later updates wrote
+        # in it stays.
+        [ "$p" != /etc/applereplay-release ] || continue
         if grep -qxF "$p" $PREV/absent 2>/dev/null; then
             rm -f "$p"
         else
