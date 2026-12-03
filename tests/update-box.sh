@@ -138,6 +138,115 @@ check "update-box-kernel refuses to install over a cut-off update; rollback reco
 check "update-box-kernel rollback puts the old pair back and deletes .prev" kernel_rollback_ok
 check "update-box-kernel rollback that fails partway can run again" kernel_rollback_rerun
 check "update-box-kernel refuses files that arrived damaged" kernel_damaged_upload
+
+# The kernel package's hold, with fake apt-get, apt-mark and dpkg-query that log
+# what they're asked (APT_FAIL=install makes the install fail).
+mkdir -p "$KS/apt"
+cat > "$KS/apt/apt-get" <<'EOF'
+#!/bin/sh
+echo "apt-get $*" >> "$KS_LOG"
+case "$*" in *install*) [ "${APT_FAIL:-}" != install ] || { echo "E: broken (test)"; exit 100; }
+    mkdir -p "$MODULES/6.1.0-99-686-pae" ;; esac
+EOF
+cat > "$KS/apt/apt-mark" <<'EOF'
+#!/bin/sh
+echo "apt-mark $*" >> "$KS_LOG"
+EOF
+cat > "$KS/apt/dpkg-query" <<'EOF'
+#!/bin/sh
+printf 'linux-image-686-pae hold ok installed\nlinux-image-6.1.0-57-686-pae hold ok installed\nlinux-image-6.1.0-99-686-pae install ok installed\nlinux-image-old deinstall ok config-files\n'
+EOF
+chmod +x "$KS/apt/"*
+kmodules() {
+    rm -rf "${KS:?}/modules" && mkdir "$KS/modules" && : > "$KS/apt.log"
+    KS_LOG=$KS/apt.log MODULES=$KS/modules PATH=$KS/apt:$PATH "$KT" modules 6.1.0-99-686-pae 6.1.999-1
+}
+HOLD="apt-mark hold linux-image-686-pae linux-image-6.1.0-57-686-pae linux-image-6.1.0-99-686-pae"
+kernel_modules_ok() {
+    kmodules && [ "$(tail -1 "$KS/apt.log")" = "$HOLD" ] ||
+        { cat "$KS/apt.log"; return 1; }
+    grep -q 'apt-mark unhold linux-image-6.1.0-99-686-pae' "$KS/apt.log" &&
+        grep -q 'install -y -q linux-image-6.1.0-99-686-pae=6.1.999-1' "$KS/apt.log"
+}
+kernel_modules_fail_rehold() {
+    rc=0; APT_FAIL=install kmodules 2>"$KS/err" || rc=$?
+    [ $rc = 1 ] || { echo "exit $rc, not 1"; return 1; }
+    [ "$(tail -1 "$KS/apt.log")" = "$HOLD" ] || { echo "not held again after a failed install:"; cat "$KS/apt.log"; return 1; }
+    grep -q 'held again' "$KS/err" && grep -q 'broken (test)' "$KS/err"
+}
+check "update-box-kernel modules installs the kernel package and holds every kernel package after" kernel_modules_ok
+check "update-box-kernel modules puts the holds back when the install fails" kernel_modules_fail_rehold
+
+# The release file's kernel lines: kept, set, and put back without touching
+# what later updates wrote.
+krel() { RELEASE=$KS/release KEPT=$KS/prev/kernel-lines "$KT" "$@"; }
+kernel_release_roundtrip() {
+    rm -rf "${KS:?}/prev"
+    printf 'APPLEREPLAY_TREE=abc\nKERNEL=6.1.0-57-686-pae\nKERNEL_DEBIAN=6.1.192-3\nLINAPPLE_REF=111\n' > "$KS/release"
+    krel release-keep && krel release-set 6.1.0-99-686-pae 6.1.999-1 'now: mach_kernel 123 by tools/update-box' || return 1
+    grep -qx 'KERNEL=6.1.0-99-686-pae' "$KS/release" && grep -qx 'KERNEL_UPDATED="now: mach_kernel 123 by tools/update-box"' "$KS/release" || { cat "$KS/release"; return 1; }
+    # Later updates of other parts, then the kernel rollback.
+    sed -i 's/^LINAPPLE_REF=111$/LINAPPLE_REF=222/' "$KS/release"; echo 'PACKAGES_UPDATED="later"' >> "$KS/release"
+    krel release-restore || return 1
+    want='APPLEREPLAY_TREE=abc
+LINAPPLE_REF=222
+PACKAGES_UPDATED="later"
+KERNEL=6.1.0-57-686-pae
+KERNEL_DEBIAN=6.1.192-3'
+    [ "$(cat "$KS/release")" = "$want" ] || { echo "release after rollback:"; cat "$KS/release"; return 1; }
+    [ ! -e "$KS/prev" ] || { echo "the kept lines' directory is still there"; return 1; }
+}
+kernel_release_old_snapshot() {
+    # A box updated before kernel-lines existed kept the whole release file.
+    rm -rf "${KS:?}/prev" && mkdir "$KS/prev"
+    printf 'KERNEL=6.1.0-57-686-pae\nKERNEL_DEBIAN=6.1.192-3\nLINAPPLE_REF=111\n' > "$KS/prev/applereplay-release"
+    printf 'KERNEL=6.1.0-99-686-pae\nKERNEL_DEBIAN=6.1.999-1\nKERNEL_UPDATED="x"\nLINAPPLE_REF=222\n' > "$KS/release"
+    krel release-restore &&
+        [ "$(cat "$KS/release")" = "$(printf 'LINAPPLE_REF=222\nKERNEL=6.1.0-57-686-pae\nKERNEL_DEBIAN=6.1.192-3')" ] &&
+        [ ! -e "$KS/prev" ] || { cat "$KS/release"; return 1; }
+}
+check "a kernel rollback puts back only the release file's kernel lines, and its kept copy goes" kernel_release_roundtrip
+check "a kernel rollback reads the kernel lines from a box's older, whole-file copy" kernel_release_old_snapshot
+
+# update-box's reboot wait, against a fake ssh playing the box: after the
+# reboot it still answers from the old boot for a while (BOOTING_OLD answers),
+# then not at all (BOOTING_DOWN answers), then from a new boot.
+cat > "$KS/fake-ssh" <<'EOF'
+#!/bin/sh
+shift   # the host
+S=$FAKE_BOX
+cat > /dev/null 2>&1 < /dev/null
+case "$*" in
+*'boot_id'*)
+    if [ ! -e "$S/rebooted" ]; then echo old-boot; exit 0; fi
+    n=$(($(cat "$S/polls" 2>/dev/null || echo 0) + 1)); echo $n > "$S/polls"
+    if [ $n -le "${BOOTING_OLD:-0}" ]; then echo old-boot; exit 0; fi
+    if [ $n -le $((${BOOTING_OLD:-0} + ${BOOTING_DOWN:-0})) ]; then exit 255; fi
+    echo new-boot ;;
+*'systemctl reboot'*) : > "$S/rebooted" ;;
+*'uname -r'*) echo 6.1.0-57-686-pae ;;
+*'cat > '*) cat > /dev/null ;;
+*) : ;;
+esac
+EOF
+chmod +x "$KS/fake-ssh"
+kreboot() {  # kreboot: update-box kernel --rollback against the fake box
+    rm -rf "${KS:?}/box" && mkdir "$KS/box"
+    FAKE_BOX=$KS/box UPDATE_BOX_SSH=$KS/fake-ssh UPDATE_BOX_POLL=0.05 "$U" kernel --rollback fake-box
+}
+kernel_reboot_waits_for_new_boot() {
+    BOOTING_OLD=4 BOOTING_DOWN=3 UPDATE_BOX_REBOOT_WAIT=20 kreboot > "$KS/out" 2>&1 || { cat "$KS/out"; return 1; }
+    grep -q 'is back' "$KS/out" && [ "$(cat "$KS/box/polls")" = 8 ] ||
+        { echo "polls: $(cat "$KS/box/polls")"; cat "$KS/out"; return 1; }
+}
+kernel_reboot_old_boot_never_counts() {
+    # A box that never really reboots keeps answering with its old boot ID: a
+    # failure at the deadline, not "is back".
+    rc=0; BOOTING_OLD=100000 UPDATE_BOX_REBOOT_WAIT=2 kreboot > "$KS/out" 2>&1 || rc=$?
+    [ $rc = 1 ] && grep -q "didn't come back within 2 s" "$KS/out" || { cat "$KS/out"; return 1; }
+}
+check "update-box waits for a new boot after rebooting, not the old system still answering" kernel_reboot_waits_for_new_boot
+check "update-box gives up at its deadline when the box answers only from the old boot" kernel_reboot_old_boot_never_counts
 check "LINAPPLE_REF in the environment overrides the pin, as for build.sh" sh -c "
     LINAPPLE_REF=0123456789 '$PROJECT/env/linapple-src' describe | grep -qx 'LINAPPLE_REF=0123456789'"
 
