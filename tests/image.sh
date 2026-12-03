@@ -120,8 +120,15 @@ check "the firewall drops what it doesn't name, and names SSH and mDNS" sh -c '
 D=$PROJECT/out/devroot
 # shellcheck disable=SC3013
 if [ -x "$D/usr/sbin/nft" ] && ! [ "$PROJECT/out/rootfs.tar" -nt "$D/.devroot-from" ]; then
-    check "the image's nft accepts its firewall rules (nft -c)" \
-        unshare -rn --root="$D" /usr/sbin/nft -c -f /etc/nftables.conf
+    # Ubuntu (24.04 on) can forbid unprivileged user namespaces to programs
+    # without an AppArmor profile, unshare among them; nft can't check rules
+    # without one, so the check is skipped there.
+    if unshare -rn true 2>/dev/null; then
+        check "the image's nft accepts its firewall rules (nft -c)" \
+            unshare -rn --root="$D" /usr/sbin/nft -c -f /etc/nftables.conf
+    else
+        echo "  skip  nft -c (this system doesn't let unshare make a user namespace: on Ubuntu, AppArmor's kernel.apparmor_restrict_unprivileged_userns)"
+    fi
     # Any output counts: verify only warns about unknown keys.
     check "the image's systemd finds nothing wrong in our units and drop-ins (systemd-analyze verify)" sh -c '
         out=$("$1/env/devroot" run sh -c "systemd-analyze verify --man=no \

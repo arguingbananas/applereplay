@@ -62,13 +62,20 @@ started it normally, and it hasn't happened again.
   Linux supports may work too. You still need the keyboard for the menu.
 - A Linux PC (x86_64) with `mmdebstrap`, `bubblewrap`, `uidmap` and `git`, and
   unprivileged user namespaces enabled, plus Python 3.11 or newer for the tests
-  and `tools/keys`. Built and tested on Linux Mint 22
-  (Ubuntu 24.04 based); other distributions should work but are untested.
-  Writing the stick needs `bmap-tools` and `gdisk`. On Debian, Ubuntu or Mint:
+  and `tools/keys`. Built and tested on Linux Mint 22 (Ubuntu 24.04 based),
+  and built from a fresh clone on Ubuntu 26.04 by following this README;
+  other distributions should work but are untested. Ubuntu's AppArmor
+  restriction of unprivileged user namespaces (on by default since 24.04)
+  doesn't stop the build: `bwrap` and `mmdebstrap` have profiles that allow
+  them; only one test, the firewall rules' `nft -c`, is skipped. Extracting Apple's boot loader needs `7z`,
+  writing the stick `bmap-tools` and `gdisk`. On Debian, Ubuntu or Mint:
 
   ```
-  sudo apt install mmdebstrap bubblewrap uidmap git openssh-client bmap-tools gdisk
+  sudo apt install mmdebstrap bubblewrap uidmap git openssh-client 7zip bmap-tools gdisk
   ```
+
+  (On Debian 12, install `p7zip-full` instead of `7zip`: Debian 12's `7zip`
+  has no `7z` command.)
 
 ## Files you get yourself
 
@@ -83,8 +90,9 @@ in `assets/`:
 - `assets/atv-boot/System/Library/Extensions/Dummy.kext`: from
   [DummyKext's releases](https://github.com/DistroHopper39B/DummyKext/releases).
 - `assets/total-replay.hdv`: the Total Replay hard disk image, from
-  [Total Replay's releases](https://github.com/a2-4am/4cade/releases). It
-  contains commercial games from the 1980s.
+  [Total Replay's releases](https://github.com/a2-4am/4cade/releases), where
+  it is called `Total.Replay.hdv`: rename it. It contains commercial games
+  from the 1980s.
 
 `assets.sha256` has the SHA-256 of each file this was built and tested with
 (Total Replay 6.1, DummyKext 1.0). The build warns when yours differ; a newer
@@ -148,7 +156,7 @@ image's fallback) instead, in `out/devbuild/sdl1`.
 ## Tests
 
 ```
-tests/run                # everything that needs no Apple TV, about 2 minutes
+tests/run                # everything that needs no Apple TV (see below for how long)
 tests/run static         # one test by name (the files in tests/): static, image,
                          # stretch, screen-factor, keys, devroot, linapple-upstream, box
 TEST_BOX=1 tests/run     # also checks a running box: services, display and sound setup, 60 fps
@@ -156,9 +164,12 @@ TEST_BOX=1 tests/run     # also checks a running box: services, display and soun
 
 Tests skip what they can't check yet and say what to run first: most need
 `env/bootstrap.sh` and a finished `./build.sh` and `./mkimage.sh`, and the
-i386 checks need `env/devroot init`. `linapple-upstream` builds and runs
-linapple's own test suite on the patched linapple, for the box's system: the
-first run takes about half an hour, later ones about a minute and a half. The
+i386 checks need `env/devroot init` (run it once after each `./build.sh`).
+Most tests take seconds; `tests/run` is about 2 minutes once
+`linapple-upstream` has run before. That one builds and runs linapple's own
+test suite on the patched linapple, for the box's system: its first run takes
+from a few minutes to half an hour, depending on the number of CPU cores,
+later ones about a minute and a half. The
 shell scripts are checked with [shellcheck](https://www.shellcheck.net) and the
 Python scripts with [pyflakes](https://github.com/PyCQA/pyflakes), both
 installed by `env/bootstrap.sh`.
@@ -173,8 +184,11 @@ sudo bmaptool copy out/totalreplay.img /dev/sdX
 sudo sgdisk -e /dev/sdX
 ```
 
-This erases the stick, including anything left from its earlier use. Put it in the Apple TV and power on: the applereplay
-logo, some boot text, then Total Replay.
+This erases the stick, including anything left from its earlier use. Put it
+in the Apple TV and power on: the applereplay logo for about half a minute
+(while the Apple TV reads the kernel from the stick), a few seconds of black,
+the logo again with a progress bar under it and then the box's network
+address, then Total Replay, about a minute after power-on.
 
 ## Using the box
 
