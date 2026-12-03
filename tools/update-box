@@ -60,9 +60,13 @@ host=${1:-apple@applereplay.local}
 PREV=/usr/local/lib/totalreplay/previous
 
 die() { echo "update-box: $*" >&2; exit 1; }
-[ -f "$OUT/ssh/totalreplay_ed25519" ] || die "no out/ssh/totalreplay_ed25519 (the box's key; made by ./build.sh)"
+# UPDATE_BOX_SSH: a command to run instead of ssh (tests/update-box.sh plays
+# a box with it).
+[ -n "${UPDATE_BOX_SSH:-}" ] || [ -f "$OUT/ssh/totalreplay_ed25519" ] ||
+    die "no out/ssh/totalreplay_ed25519 (the box's key; made by ./build.sh)"
 # Fail in seconds, not minutes, if the box is off or stops answering.
 box() {
+    if [ -n "${UPDATE_BOX_SSH:-}" ]; then "$UPDATE_BOX_SSH" "$host" "$@"; return; fi
     ssh -i "$OUT/ssh/totalreplay_ed25519" -o ConnectTimeout=10 -o ServerAliveInterval=5 \
         -o ServerAliveCountMax=3 -o BatchMode=yes "$host" "$@"
 }
@@ -161,13 +165,17 @@ rollback() {
 }
 
 # The kiosk restarts linapple when it exits; give it up to 30 s.
+# wait_running [SECONDS [WHAT]]: linapple running again within SECONDS (30;
+# after a reboot more, since X and linapple start well after sshd). WHAT says
+# what has already worked, for the message if linapple doesn't come.
 wait_running() {
-    i=0
-    while [ $i -lt 30 ]; do
-        sleep 1; i=$((i + 1))
-        box 'pgrep -x linapple-sdl2 >/dev/null' && { echo "linapple is running again (${i} s)"; return 0; }
+    limit=${1:-30} start=$(date +%s)
+    while :; do
+        sleep "${UPDATE_BOX_POLL:-1}"
+        box 'pgrep -x linapple-sdl2 >/dev/null' && { echo "linapple is running again ($(($(date +%s) - start)) s)"; return 0; }
+        [ $(($(date +%s) - start)) -lt "$limit" ] || break
     done
-    die "linapple didn't come back within 30 s; check: journalctl -t linapple -b"
+    die "${2:+$2, but }linapple didn't come back within $limit s; check: journalctl -t linapple -b"
 }
 
 # The box's Debian packages. The kernel packages are held: the box boots the
@@ -342,7 +350,7 @@ EOF
         # box's timer puts the old ones back within 2 minutes.
         # sshd refuses connections for a moment while it reloads: retry.
         ok=
-        for i in 1 2 3 4 5; do
+        for _ in 1 2 3 4 5; do
             if box true 2>/dev/null; then ok=1; break; fi
             sleep 2
         done
@@ -465,12 +473,17 @@ upload_kernel_tool() {
     box 'cat > /tmp/update-box-kernel.sh' < "$TOOLS/update-box-kernel"
     box "sudo install -m 755 /tmp/update-box-kernel.sh $K && rm /tmp/update-box-kernel.sh"
 }
-wait_back() {  # wait_back: SSH answers again after a reboot (up to 5 min)
-    sleep 20
-    i=0
-    while [ $i -lt 56 ]; do
-        if box true 2>/dev/null; then return 0; fi
-        sleep 5; i=$((i + 1))
+# reboot_box: reboot and wait until the box answers from a new boot (its
+# boot ID changed), within UPDATE_BOX_REBOOT_WAIT seconds (5 minutes). A box
+# still shutting down answers with the old ID, which doesn't count.
+reboot_box() {
+    old=$(box cat /proc/sys/kernel/random/boot_id) || die "can't read $host's boot ID; not rebooted"
+    box 'sudo systemctl reboot' 2>/dev/null || true
+    deadline=$(($(date +%s) + ${UPDATE_BOX_REBOOT_WAIT:-300}))
+    while [ "$(date +%s)" -lt $deadline ]; do
+        sleep "${UPDATE_BOX_POLL:-5}"
+        id=$(box cat /proc/sys/kernel/random/boot_id 2>/dev/null) || continue
+        [ -z "$id" ] || [ "$id" = "$old" ] || return 0
     done
     return 1
 }
@@ -484,14 +497,11 @@ kernel() {
             die "nothing to roll back to on $host (no mach_kernel.prev and com.apple.Boot.plist.prev)"
         box "sudo $K rollback" ||
             die "the rollback didn't finish, and $host was not rebooted; the .prev files are still on $BOOTP, so run this again once the cause is fixed"
-        box "set -eu
-            if [ -f /usr/local/lib/totalreplay/previous-kernel/applereplay-release ]; then
-                sudo install -m 644 /usr/local/lib/totalreplay/previous-kernel/applereplay-release /etc/applereplay-release
-            fi"
+        box "sudo $K release-restore" ||
+            echo "update-box: the release file's kernel lines couldn't be put back; check them after the reboot (tools/update-box status)" >&2
         echo "Previous mach_kernel and boot flags back; rebooting $host..."
-        box 'sudo systemctl reboot' 2>/dev/null || true
-        wait_back || die "$host didn't come back within 5 minutes: put its stick in this computer and run tools/boot-recover"
-        wait_running
+        reboot_box || die "$host didn't come back within ${UPDATE_BOX_REBOOT_WAIT:-300} s: put its stick in this computer and run tools/boot-recover"
+        wait_running 180 "the rollback worked and $host rebooted"
         echo "$host is back, on kernel $(box uname -r)"
         return 0
     fi
@@ -526,25 +536,17 @@ kernel() {
     fi
     [ -z "$check_only" ] || { echo "  -> tools/update-box kernel (reboots the box)"; return 0; }
 
+    upload_kernel_tool
     if [ "$modules" != "$kdeb" ]; then
         echo "Installing linux-image-$kver $kdeb on the box (its hold lifted for this, then put back)..."
-        box "set -eu
-            sudo apt-get update -qq >/dev/null
-            sudo apt-mark unhold linux-image-$kver >/dev/null 2>&1 || true
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q linux-image-$kver=$kdeb > /tmp/update-box-kernel.log 2>&1 ||
-                { tail -20 /tmp/update-box-kernel.log >&2; exit 1; }
-            k=\$(dpkg-query -W -f '\${Package} \${Status}\n' 'linux-image-*' | sed -n 's/ \(install\|hold\) ok installed\$//p')
-            sudo apt-mark hold \$k >/dev/null
-            test -d /lib/modules/$kver" || die "couldn't install kernel $kver's modules; nothing else was changed"
+        box "sudo $K modules $kver $kdeb" ||
+            die "couldn't install kernel $kver's modules; the boot partition wasn't touched (see above for the packages)"
     fi
     when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    upload_kernel_tool
     box 'rm -rf /tmp/update-box-kernel && mkdir /tmp/update-box-kernel'
     box 'cat > /tmp/update-box-kernel/mach_kernel' < "$MK"
     box 'cat > /tmp/update-box-kernel/com.apple.Boot.plist' < "$PL"
-    box "set -eu
-        sudo mkdir -p /usr/local/lib/totalreplay/previous-kernel
-        sudo cp /etc/applereplay-release /usr/local/lib/totalreplay/previous-kernel/"
+    box "sudo $K release-keep" || die "couldn't keep the release file's kernel lines; nothing was changed"
     rc=0
     box "sudo $K install /tmp/update-box-kernel $new_mk $new_pl" || rc=$?
     case $rc in
@@ -553,21 +555,15 @@ kernel() {
        die "installing failed; the box keeps booting what it had (not rebooted)" ;;
     *) die "installing failed, and $BOOTP may be left half updated; $host was not rebooted. Run tools/update-box kernel --rollback before anything else" ;;
     esac
-    box "set -eu
-        cd /tmp/update-box-kernel
-        grep -v -E '^(KERNEL|KERNEL_DEBIAN|KERNEL_UPDATED)=' /etc/applereplay-release > release-new
-        { echo 'KERNEL=$kver'; echo 'KERNEL_DEBIAN=$kdeb'; echo 'KERNEL_UPDATED=\"$when: mach_kernel $(echo "$new_mk" | cut -c1-12) by tools/update-box\"'; } >> release-new
-        sudo install -m 644 release-new /etc/applereplay-release
-        cd / && rm -rf /tmp/update-box-kernel" ||
+    box "sudo $K release-set $kver $kdeb '$when: mach_kernel $(echo "$new_mk" | cut -c1-12) by tools/update-box' && rm -rf /tmp/update-box-kernel" ||
         die "the new mach_kernel is in place but /etc/applereplay-release wasn't updated; $host was not rebooted"
     echo "New mach_kernel and boot flags in place (the old ones kept as .prev); rebooting $host..."
-    box 'sudo systemctl reboot' 2>/dev/null || true
-    if ! wait_back; then
-        die "$host didn't come back within 5 minutes. Put its stick in this computer and run tools/boot-recover, which puts the previous mach_kernel back (Total Replay's saves are kept)."
+    if ! reboot_box; then
+        die "$host didn't come back within ${UPDATE_BOX_REBOOT_WAIT:-300} s. Put its stick in this computer and run tools/boot-recover, which puts the previous mach_kernel back (Total Replay's saves are kept)."
     fi
     now=$(box uname -r)
     [ "$now" = "$kver" ] || die "$host came back on kernel $now, not $kver: check it, or tools/update-box kernel --rollback"
-    wait_running
+    wait_running 180 "$host rebooted on kernel $kver with the new mach_kernel"
     echo "$host is back on kernel $kver with the new mach_kernel. Undo with: tools/update-box kernel --rollback"
 }
 

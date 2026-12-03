@@ -8,8 +8,23 @@
 #                         com.apple.Boot.plist.prev
 #   update-box-kernel rollback   the .prev files back in place (and deleted)
 #   update-box-kernel has-prev   exit 0 when both .prev files are there
+#   update-box-kernel modules KVER DEBIAN_VERSION
+#                         install linux-image-KVER at that version (the box's
+#                         kernel packages are held; this lifts the hold for
+#                         that one package and puts every hold back, whether
+#                         the install worked or not)
+#   update-box-kernel release-keep   keep the release file's kernel lines, for
+#                         release-restore
+#   update-box-kernel release-set KVER DEBIAN_VERSION NOTE
+#                         the release file's KERNEL, KERNEL_DEBIAN and
+#                         KERNEL_UPDATED (NOTE) lines
+#   update-box-kernel release-restore   the kept kernel lines back, the rest
+#                         of the release file (later linapple, overlay, package
+#                         or Total Replay updates) left as it is
 # BOOT is the boot partition's directory (default /boot/atv, mounted for the
 # command and unmounted after unless MOUNT=0 or it was mounted already).
+# RELEASE, KEPT and MODULES (the release file, where release-keep keeps its
+# lines, /lib/modules) can be changed for tests.
 #
 # The order of the steps is what makes it safe:
 #   1. Every file the swap needs is written under a temporary name (*.new,
@@ -30,6 +45,10 @@
 set -eu
 BOOT=${BOOT:-/boot/atv}
 MOUNT=${MOUNT:-1}
+RELEASE=${RELEASE:-/etc/applereplay-release}
+KEPT=${KEPT:-/usr/local/lib/totalreplay/previous-kernel/kernel-lines}
+MODULES=${MODULES:-/lib/modules}
+KLINES='^(KERNEL|KERNEL_DEBIAN|KERNEL_UPDATED)='
 FILES="mach_kernel com.apple.Boot.plist"
 MARK=update-box-kernel.swap
 
@@ -37,6 +56,8 @@ say() { echo "update-box-kernel: $*" >&2; }
 fail() { say "$*"; exit 1; }
 sum() { sha256sum < "$1" | cut -d' ' -f1; }
 
+# boot_open: the boot partition mounted (if need be) until the script ends;
+# temporary files from a failed swap are deleted on the way out.
 mounted_here=
 finish() {
     rc=$?
@@ -44,12 +65,14 @@ finish() {
     if [ -n "$mounted_here" ]; then sync; umount "$BOOT" || rc=2; fi
     exit $rc
 }
-trap finish EXIT
-if [ "$MOUNT" = 1 ] && ! mountpoint -q "$BOOT"; then
-    mount "$BOOT" || fail "couldn't mount $BOOT"
-    mounted_here=1
-fi
-[ -d "$BOOT" ] || fail "no directory $BOOT"
+boot_open() {
+    trap finish EXIT
+    if [ "$MOUNT" = 1 ] && ! mountpoint -q "$BOOT"; then
+        mount "$BOOT" || fail "couldn't mount $BOOT"
+        mounted_here=1
+    fi
+    [ -d "$BOOT" ] || fail "no directory $BOOT"
+}
 
 # copy_checked SRC DST SHA256: DST.new written, synced, checked
 copy_checked() {
@@ -135,9 +158,74 @@ rollback() {
     sync
 }
 
-case ${1:-} in
-install) [ $# -eq 4 ] || fail "usage: update-box-kernel install DIR MK_SHA256 PL_SHA256"; install_new "$2" "$3" "$4" ;;
-rollback) rollback ;;
-has-prev) has_prev ;;
-*) fail "usage: update-box-kernel install DIR MK_SHA256 PL_SHA256 | rollback | has-prev" ;;
+# hold_all: every installed kernel package held again (the image holds
+# linux-image-686-pae and linux-image-<its kernel>).
+hold_all() {
+    k=$(dpkg-query -W -f '${Package} ${Status}\n' 'linux-image-*' | sed -n 's/ \(install\|hold\) ok installed$//p')
+    # shellcheck disable=SC2086 # one word per package
+    [ -z "$k" ] || apt-mark hold $k > /dev/null
+}
+
+modules() {
+    kver=$1 kdeb=$2
+    log=$(mktemp)
+    rc=0
+    {
+        apt-get update -qq &&
+            apt-mark unhold "linux-image-$kver" &&
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q "linux-image-$kver=$kdeb"
+    } > "$log" 2>&1 || rc=$?
+    # Whatever happened: the holds back, before anything else can fail.
+    if ! hold_all; then
+        say "the kernel packages couldn't be held again: run sudo apt-mark hold on the box's linux-image-* packages before any apt upgrade"
+        rm -f "$log"; exit 2
+    fi
+    if [ $rc != 0 ]; then
+        tail -20 "$log" >&2; rm -f "$log"
+        fail "couldn't install linux-image-$kver $kdeb (the kernel packages are held again)"
+    fi
+    rm -f "$log"
+    [ -d "$MODULES/$kver" ] || fail "linux-image-$kver is installed but $MODULES/$kver isn't there"
+}
+
+release_keep() {
+    mkdir -p "$(dirname "$KEPT")"
+    grep -E "$KLINES" "$RELEASE" > "$KEPT.new" || true
+    mv "$KEPT.new" "$KEPT"
+}
+release_write() {  # release_write LINES_FILE: the release file's kernel lines replaced by these
+    grep -v -E "$KLINES" "$RELEASE" > "$RELEASE.new" || true
+    cat "$1" >> "$RELEASE.new"
+    chmod 644 "$RELEASE.new"
+    mv "$RELEASE.new" "$RELEASE"
+}
+release_set() {
+    lines=$(mktemp)
+    { echo "KERNEL=$1"; echo "KERNEL_DEBIAN=$2"; echo "KERNEL_UPDATED=\"$3\""; } > "$lines"
+    release_write "$lines"
+    rm -f "$lines"
+}
+release_restore() {
+    # Before 2026-12-03 the whole release file was kept there instead: its
+    # kernel lines will do.
+    old=$(dirname "$KEPT")/applereplay-release
+    if [ ! -f "$KEPT" ] && [ -f "$old" ]; then
+        grep -E "$KLINES" "$old" > "$KEPT" || true
+    fi
+    [ -f "$KEPT" ] || fail "no kept kernel lines ($KEPT): the release file is left as it is"
+    release_write "$KEPT"
+    rm -f "$KEPT" "$old"
+    rmdir "$(dirname "$KEPT")" 2>/dev/null || true
+}
+
+usage="usage: update-box-kernel install DIR MK_SHA256 PL_SHA256 | rollback | has-prev | modules KVER DEBIAN_VERSION | release-keep | release-set KVER DEBIAN_VERSION NOTE | release-restore"
+case ${1:-}:$# in
+install:4) boot_open; install_new "$2" "$3" "$4" ;;
+rollback:1) boot_open; rollback ;;
+has-prev:1) boot_open; has_prev ;;
+modules:3) modules "$2" "$3" ;;
+release-keep:1) release_keep ;;
+release-set:4) release_set "$2" "$3" "$4" ;;
+release-restore:1) release_restore ;;
+*) fail "$usage" ;;
 esac
