@@ -98,4 +98,4 @@ rm -f "$OUT/totalreplay.img" "$OUT/totalreplay.bmap" "$OUT/boot.fat" "$OUT/root.
 
 echo
 echo "Built $OUT/totalreplay.img ($(du -h "$OUT/totalreplay.img" | cut -f1) of data)"
-echo "Write it with: sudo bmaptool copy $OUT/totalreplay.img /dev/sdX"
+echo "Write it with: sudo bmaptool copy $OUT/totalreplay.img /dev/sdX && sudo sgdisk -e /dev/sdX"

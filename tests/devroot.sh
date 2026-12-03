@@ -20,7 +20,7 @@ check "the image's own linapple build tree is left out" \
     sh -c '[ -z "$(ls -A "$DEVROOT/usr/local/src/linapple")" ]'
 
 check "build succeeds" sh -c "$D build >'$T/build.log' 2>&1"
-check "it's a 32-bit x86 executable" sh -c "file '$T/build/linapple' | grep -q 'ELF 32-bit.*Intel 80386'"
+check "it's a 32-bit x86 executable" sh -c "file '$T/build/linapple' | grep -qE 'ELF 32-bit.*Intel (80386|i386)'"
 check "it's byte-identical to the image's linapple-sdl2" \
     cmp "$T/build/linapple" "$DEVROOT/usr/local/bin/linapple-sdl2"
 
