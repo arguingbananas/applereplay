@@ -1,6 +1,9 @@
 [Unit]
 Description=Join the Wi-Fi network set on the boot partition or over SSH
-After=local-fs.target network-pre.target networking.service
+# Alongside Ethernet, not after it (networking.service waits for Ethernet's
+# DHCP, which with no cable is the whole DHCP timeout): a box booted without
+# its cable has its Wi-Fi address in time for the boot splash to show it.
+After=local-fs.target network-pre.target
 Wants=network-pre.target
 
 [Service]

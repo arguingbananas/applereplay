@@ -38,6 +38,9 @@ box '
     echo "sum_SDL2 $(sha256sum < /usr/local/bin/linapple-sdl2 | cut -d" " -f1)"
     echo "sum_SDL1 $(sha256sum < /usr/local/bin/linapple-sdl1 | cut -d" " -f1)"
     echo "linkdown $(cat /proc/sys/net/ipv4/conf/all/ignore_routes_with_linkdown)"
+    echo "ipv6off $(cat /proc/sys/net/ipv6/conf/all/disable_ipv6) $(cat /proc/sys/net/ipv6/conf/default/disable_ipv6)"
+    echo "ipv6addrs $(ip -6 -o addr show | grep -vc " lo ")"
+    echo "sshd6 $(sudo ss -tlnH "( sport = :22 )" | grep -c "\[")"
     echo "wifisvc $(systemctl is-active applereplay-wifi 2>/dev/null)"
     echo "wifisrc $(sudo cat /run/applereplay-wifi/source 2>/dev/null)"
     echo "wlan0 $(ip -4 -br addr show wlan0 2>/dev/null | awk "{ print \$3 }")"
@@ -80,6 +83,8 @@ check "its services are running and none have failed" sh -c "
 check "the firewall is loaded and drops by default" sh -c "
     grep -qx 'svc nftables active' '$B' && grep -qx 'firewall 1' '$B'"
 check "a pulled Ethernet cable's routes are skipped (ignore_routes_with_linkdown)" grep -qx 'linkdown 1' "$B"
+check "IPv6 is off: no IPv6 address outside loopback, and sshd listens on IPv4 only" sh -c "
+    grep -qx 'ipv6off 1 1' '$B' && grep -qx 'ipv6addrs 0' '$B' && grep -qx 'sshd6 0' '$B'"
 # Wi-Fi: the service ran (an image from before 2026-12-04 has none: a skip);
 # with a network set (wifi.txt or tools/update-box wifi), wlan0 has an address.
 src=$(sed -n 's/^wifisrc //p' "$B")
