@@ -1,0 +1,21 @@
+[Unit]
+Description=Join the Wi-Fi network set on the boot partition or over SSH
+After=local-fs.target network-pre.target networking.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/applereplay-wifi start
+ExecStop=/usr/local/sbin/applereplay-wifi stop
+RuntimeDirectory=applereplay-wifi
+RuntimeDirectoryPreserve=yes
+# A network out of range: dhclient gives up after a minute, not the boot.
+TimeoutStartSec=150
+# Not confined like the other root services: ifup starts wpa_supplicant and
+# dhclient here, which keep running in this service and would inherit any
+# sandbox (dhclient writes /etc/resolv.conf and /var/lib/dhcp). Debian's own
+# networking.service runs ifup unconfined too.
+
+[Install]
+WantedBy=multi-user.target

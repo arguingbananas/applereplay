@@ -12,7 +12,8 @@ tar -x -f "$PROJECT/out/rootfs.tar" -C "$T/root" --wildcards \
     ./etc/ssh/sshd_config.d ./etc/systemd/system ./etc/modprobe.d ./etc/nftables.conf ./etc/plymouth \
     ./usr/share/plymouth/themes/applereplay/BootLogo.png ./usr/lib/systemd/system-shutdown \
     './home/apple/.ssh/authorized_keys' './usr/local/bin/*' './usr/local/sbin/*' './usr/local/lib/totalreplay/*' \
-    ./usr/bin/hda-verb ./usr/sbin/thd ./etc/triggerhappy ./etc/udev/rules.d './boot/vmlinuz-*' ./var/lib/dpkg/status 2>/dev/null
+    ./usr/bin/hda-verb ./usr/sbin/thd ./etc/triggerhappy ./etc/udev/rules.d './boot/vmlinuz-*' ./var/lib/dpkg/status \
+    ./etc/network ./etc/sysctl.d ./usr/sbin/wpa_supplicant ./usr/sbin/iw ./usr/lib/firmware/b43 2>/dev/null
 R=$T/root
 
 # The image is only worth checking against the repo if it was built after
@@ -70,9 +71,34 @@ check "Caps Lock is on at startup (the session turns X's on; the Apple follows i
 check "HDMI (card 0 device 3) is the default sound output" \
     grep -qx 'defaults.pcm.device 3' etc/asound.conf
 check "the box's services are enabled" sh -c '
-    for s in applereplay-fb-wc applereplay-hdmi-audio applereplay-splash-end ssh avahi-daemon systemd-timesyncd nftables triggerhappy; do
+    for s in applereplay-fb-wc applereplay-hdmi-audio applereplay-splash-end applereplay-wifi ssh avahi-daemon systemd-timesyncd nftables triggerhappy; do
         ls etc/systemd/system/*.wants/$s.service >/dev/null 2>&1 || { echo "$s not enabled"; exit 1; }
     done'
+# Wi-Fi: the tools, b43's firmware for the AirPort card (unless the build
+# couldn't download it, which the release file then says), and wlan0 brought
+# up only by applereplay-wifi, from the config it writes in /run.
+check "Wi-Fi: wpa_supplicant and iw, b43 firmware ($(rel WIFI_FIRMWARE)), wlan0 left to applereplay-wifi" sh -c '
+    [ -x usr/sbin/wpa_supplicant ] && [ -x usr/sbin/iw ] || { echo "wpa_supplicant or iw missing"; exit 1; }
+    case "$(sed -n "s/^WIFI_FIRMWARE=//p" etc/applereplay-release)" in
+    b43) for f in ucode11.fw n0initvals11.fw n0bsinitvals11.fw; do
+             [ -f usr/lib/firmware/b43/$f ] || { echo "release says b43, but /lib/firmware/b43/$f is missing"; exit 1; }
+         done ;;
+    none) echo "(built without Wi-Fi firmware)" ;;
+    *) echo "no WIFI_FIRMWARE line in /etc/applereplay-release"; exit 1 ;;
+    esac
+    ! grep -qE "^(auto|allow-hotplug).*wlan0" etc/network/interfaces etc/network/interfaces.d/* ||
+        { echo "wlan0 is brought up by ifupdown itself"; exit 1; }
+    conf=$(sed -n "s/^[[:space:]]*wpa-conf //p" etc/network/interfaces.d/wlan0)
+    [ "$conf" = /run/applereplay-wifi/wpa_supplicant.conf ] || { echo "wpa-conf is $conf"; exit 1; }
+    ! ls etc/systemd/system/*.wants/wpa_supplicant.service >/dev/null 2>&1 ||
+        { echo "Debian'"'"'s wpa_supplicant.service is enabled"; exit 1; }
+    ! grep -qx "Package: wireless-regdb" var/lib/dpkg/status ||
+        { echo "wireless-regdb is installed: it delays the boot by about 20 s (docs/NOTES.md, Wi-Fi)"; exit 1; }'
+check "a pulled Ethernet cable's routes are skipped, so Wi-Fi takes over (ignore_routes_with_linkdown)" sh -c '
+    for v in ipv4 ipv6; do for i in all default; do
+        grep -qx "net.$v.conf.$i.ignore_routes_with_linkdown = 1" etc/sysctl.d/60-applereplay-network.conf ||
+            { echo "net.$v.conf.$i not set"; exit 1; }
+    done; done'
 # The Apple Remote: triggerhappy runs as apple, watches only the IR receiver
 # (not every input device, and no udev rule hands it new ones), and maps the
 # white remote's six buttons.
@@ -155,7 +181,7 @@ check "apple's authorized key is out/ssh's public key" \
 check "linapple (sdl2 and sdl1), fps, the kiosk and the services' scripts are installed" sh -c '
     for f in usr/local/bin/linapple-sdl2 usr/local/bin/linapple-sdl1 usr/local/bin/fps \
              usr/local/bin/totalreplay-kiosk usr/local/sbin/applereplay-fb-wc \
-             usr/local/sbin/applereplay-hdmi-audio usr/bin/hda-verb; do
+             usr/local/sbin/applereplay-hdmi-audio usr/local/sbin/applereplay-wifi usr/bin/hda-verb; do
         [ -x "$f" ] || { echo "missing $f"; exit 1; }
     done'
 # The kernel package's version, against the list of kernels known to break.

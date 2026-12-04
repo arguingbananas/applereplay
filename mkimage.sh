@@ -74,7 +74,9 @@ rm -f "$OUT/totalreplay.img" "$OUT/totalreplay.bmap" "$OUT/boot.fat" "$OUT/root.
     mcopy -s -i boot.fat /work/assets/atv-boot/boot.efi /work/assets/atv-boot/System \
         mach_kernel com.apple.Boot.plist /work/logo/BootLogo.png ::/
 
-    mke2fs -q -t ext4 -L debian-root -U $ROOT_FSUUID -d rootfs.tar root.ext4 ${ROOT_SIZE_MIB}M
+    # A UTF-8 locale: libarchive can't read non-ASCII file names in the C
+    # locale (ca-certificates has one, which the Wi-Fi firmware's wget brings).
+    LC_ALL=C.UTF-8 mke2fs -q -t ext4 -L debian-root -U $ROOT_FSUUID -d rootfs.tar root.ext4 ${ROOT_SIZE_MIB}M
 
     truncate -s $((1 + BOOT_SIZE_MIB + ROOT_SIZE_MIB + 1))M totalreplay.img
     sgdisk -o \

@@ -1,0 +1,7 @@
+# Wi-Fi: no "auto" or "allow-hotplug", so it comes up only when
+# applereplay-wifi.service has a network for it (a wifi.txt on the boot
+# partition, or tools/update-box wifi). The metric keeps Ethernet's default
+# route first when both are up.
+iface wlan0 inet dhcp
+    wpa-conf /run/applereplay-wifi/wpa_supplicant.conf
+    metric 600

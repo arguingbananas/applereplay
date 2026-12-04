@@ -126,6 +126,25 @@ systemctl mask plymouth-quit.service plymouth-quit-wait.service
 # (overlay/etc/triggerhappy, and a drop-in so it watches only the receiver).
 systemctl enable triggerhappy.service
 
+echo "== Wi-Fi"
+# The built-in AirPort card (BCM4321) needs Broadcom's firmware for b43, which
+# can't be redistributed: Debian's firmware-b43-installer downloads it now
+# (and checks its checksum). If that download fails, the image is built
+# without Wi-Fi rather than not at all; the release file says which.
+if apt-get install -y --no-install-recommends firmware-b43-installer &&
+    [ -f /lib/firmware/b43/ucode11.fw ]; then
+    wifi_firmware=b43
+else
+    echo "customize.sh: WARNING: no b43 firmware (download failed?): this image has no Wi-Fi" >&2
+    apt-get purge -y firmware-b43-installer || dpkg --purge --force-all firmware-b43-installer || true
+    wifi_firmware=none
+fi
+# applereplay-wifi.service joins a network only when one is set (wifi.txt on
+# the boot partition, or tools/update-box wifi). Debian's own wpa_supplicant
+# service (for NetworkManager, over D-Bus) isn't used: off, to save memory.
+systemctl enable applereplay-wifi.service
+systemctl disable wpa_supplicant.service 2>/dev/null || true
+
 echo "== /etc/applereplay-release (what this image is)"
 # build.sh's part (commit, build time, linapple's pin and patches), then the
 # kernel and linapple's binaries as built here. tests/box.sh compares a
@@ -142,6 +161,7 @@ kernel=${kernel#vmlinuz-}
     echo "KERNEL_DEBIAN=$(dpkg-query -W -f '${Version}' "linux-image-$kernel")"
     echo "LINAPPLE_SDL2_SHA256=$(sha256sum < /usr/local/bin/linapple-sdl2 | cut -d' ' -f1)"
     echo "LINAPPLE_SDL1_SHA256=$(sha256sum < /usr/local/bin/linapple-sdl1 | cut -d' ' -f1)"
+    echo "WIFI_FIRMWARE=$wifi_firmware"
 } > /etc/applereplay-release
 chmod 644 /etc/applereplay-release
 cat /etc/applereplay-release

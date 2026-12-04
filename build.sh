@@ -13,7 +13,7 @@ LINAPPLE_REF=${LINAPPLE_REF:-43570243b29f5468499996ae832760c973a779d2}
 
 PACKAGES="
 systemd-sysv udev dbus kmod initramfs-tools zstd plymouth fontconfig
-ifupdown isc-dhcp-client iproute2 iputils-ping openssh-server
+ifupdown isc-dhcp-client iproute2 iputils-ping openssh-server wpasupplicant iw
 avahi-daemon libnss-mdns systemd-timesyncd sudo nftables
 less nano procps pciutils usbutils evtest alsa-utils alsa-tools libdrm-tests
 xserver-xorg-core xserver-xorg-legacy
