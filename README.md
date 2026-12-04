@@ -12,6 +12,14 @@ running [Total Replay](https://github.com/a2-4am/4cade), a collection of
 hundreds of Apple II games behind one menu. Plug in a USB keyboard and play,
 at full speed, with correct colours and stereo sound over HDMI.
 
+applereplay is an independent hobby project. It is not affiliated with,
+sponsored or endorsed by Apple Inc., Microsoft or anyone else whose products
+it names. Apple, Apple TV, Apple II, AirPort and Apple Remote are trademarks
+of Apple Inc.; Xbox and Xbox 360 are trademarks of Microsoft; HDMI is a
+trademark of HDMI Licensing Administrator, Inc.; other names belong to their
+owners. They are used here only to say what the project runs on and works
+with.
+
 > [!NOTE]
 > **Made with AI.** This project was built with
 > [Claude Code](https://claude.com/claude-code), Anthropic's AI coding
