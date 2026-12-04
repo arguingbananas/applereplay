@@ -56,3 +56,17 @@ source_order() {
         { echo "the configs aren't private (600)"; return 1; }
 }
 check "wifi.txt wins over a network set over SSH, which wins over none; a broken wifi.txt is ignored" source_order
+
+# The boot splash shows the first IPv4 address, never an IPv6 one that came
+# first (on Wi-Fi the router's IPv6 address can arrive a second earlier).
+splash_ipv4() {
+    mkdir -p "$T/bin"
+    printf '#!/bin/sh\necho "%s"\n' "$1" > "$T/bin/hostname"; chmod +x "$T/bin/hostname"
+    PATH=$T/bin:$PATH sh "$PROJECT/overlay/usr/local/sbin/applereplay-splash-end" --ipv4
+}
+splash_case() {
+    [ "$(splash_ipv4 'fdb5:1234::5 fe80::1 192.0.2.10 198.51.100.7 ')" = 192.0.2.10 ] &&
+    [ "$(splash_ipv4 '198.51.100.7 fdb5::1')" = 198.51.100.7 ] &&
+    [ -z "$(splash_ipv4 'fdb5::1 fe80::1')" ] || { echo "picked the wrong address"; return 1; }
+}
+check "the boot splash shows the first IPv4 address, skipping IPv6 ones listed before it" splash_case

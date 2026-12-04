@@ -49,7 +49,8 @@ started it normally, and it hasn't happened again.
   onwards, including Apple TV HD and 4K) are different, ARM-based machines
   that can't run this at all.
 - A TV with HDMI, a network for SSH (wired Ethernet, or Wi-Fi through the
-  Apple TV's own card; optional for playing) and a USB keyboard.
+  Apple TV's own card; optional for playing) and a USB keyboard. The network
+  needs IPv4 with DHCP, as home routers provide; the box has IPv6 switched off.
 - A USB hub, because the Apple TV has a single USB port and it has to take
   both the stick and the keyboard. A powered hub (one with its own power
   supply) is strongly recommended: under USB's rules an unpowered hub may

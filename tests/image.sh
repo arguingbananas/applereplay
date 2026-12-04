@@ -13,7 +13,7 @@ tar -x -f "$PROJECT/out/rootfs.tar" -C "$T/root" --wildcards \
     ./usr/share/plymouth/themes/applereplay/BootLogo.png ./usr/lib/systemd/system-shutdown \
     './home/apple/.ssh/authorized_keys' './usr/local/bin/*' './usr/local/sbin/*' './usr/local/lib/totalreplay/*' \
     ./usr/bin/hda-verb ./usr/sbin/thd ./etc/triggerhappy ./etc/udev/rules.d './boot/vmlinuz-*' ./var/lib/dpkg/status \
-    ./etc/network ./etc/sysctl.d ./usr/sbin/wpa_supplicant ./usr/sbin/iw ./usr/lib/firmware/b43 2>/dev/null
+    ./etc/network ./etc/sysctl.d ./etc/dhcp/dhclient.conf ./usr/sbin/wpa_supplicant ./usr/sbin/iw ./usr/lib/firmware/b43 2>/dev/null
 R=$T/root
 
 # The image is only worth checking against the repo if it was built after
@@ -94,11 +94,21 @@ check "Wi-Fi: wpa_supplicant and iw, b43 firmware ($(rel WIFI_FIRMWARE)), wlan0 
         { echo "Debian'"'"'s wpa_supplicant.service is enabled"; exit 1; }
     ! grep -qx "Package: wireless-regdb" var/lib/dpkg/status ||
         { echo "wireless-regdb is installed: it delays the boot by about 20 s (docs/NOTES.md, Wi-Fi)"; exit 1; }'
+check "dhclient gives up after 15 s and tries again 10 s later (a box booted without its cable isn't held up a minute)" sh -c '
+    grep -qx "timeout 15;" etc/dhcp/dhclient.conf && grep -qx "retry 10;" etc/dhcp/dhclient.conf'
+check "Wi-Fi starts alongside Ethernet, not after networking.service (which waits for Ethernet's DHCP)" sh -c '
+    ! grep -E "^(After|Requires|Wants)=.*networking" etc/systemd/system/applereplay-wifi.service'
 check "a pulled Ethernet cable's routes are skipped, so Wi-Fi takes over (ignore_routes_with_linkdown)" sh -c '
-    for v in ipv4 ipv6; do for i in all default; do
-        grep -qx "net.$v.conf.$i.ignore_routes_with_linkdown = 1" etc/sysctl.d/60-applereplay-network.conf ||
-            { echo "net.$v.conf.$i not set"; exit 1; }
-    done; done'
+    for i in all default; do
+        grep -qx "net.ipv4.conf.$i.ignore_routes_with_linkdown = 1" etc/sysctl.d/60-applereplay-network.conf ||
+            { echo "net.ipv4.conf.$i not set"; exit 1; }
+    done'
+check "IPv6 is off (all interfaces, later ones too) and sshd listens on IPv4 only" sh -c '
+    for i in all default; do
+        grep -qx "net.ipv6.conf.$i.disable_ipv6 = 1" etc/sysctl.d/60-applereplay-network.conf ||
+            { echo "net.ipv6.conf.$i.disable_ipv6 not set"; exit 1; }
+    done
+    grep -qx "AddressFamily inet" etc/ssh/sshd_config.d/totalreplay.conf || { echo "sshd not IPv4 only"; exit 1; }'
 # The Apple Remote: triggerhappy runs as apple, watches only the IR receiver
 # (not every input device, and no udev rule hands it new ones), and maps the
 # white remote's six buttons.
