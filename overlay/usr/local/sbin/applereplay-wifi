@@ -1,0 +1,138 @@
+#!/bin/sh
+# The Apple TV's Wi-Fi (the built-in AirPort card, driver b43). A network can be
+# set two ways, and the first one found wins:
+#   1. wifi.txt on the stick's boot partition (FAT, so any computer can edit it):
+#          ssid=Network name
+#          password=its password      (leave empty for an open network)
+#      read at each boot; the stick is only read, never written.
+#   2. tools/update-box wifi, over SSH: the key is kept hashed in $SSHCONF.
+# The chosen network goes to $RUN (RAM), and wlan0 comes up with ifupdown
+# (/etc/network/interfaces.d/wlan0), behind Ethernet's default route.
+#   applereplay-wifi start     at boot (applereplay-wifi.service)
+#   applereplay-wifi stop      wlan0 down
+#   applereplay-wifi set       store a network for 2. (two lines on stdin:
+#                              ssid=..., password=...)
+#   applereplay-wifi unset     forget 2.
+#   applereplay-wifi status    where the network came from, and wlan0's state
+#   applereplay-wifi parse FILE  print the wpa_supplicant config for a wifi.txt
+#   applereplay-wifi choose    only pick the network (start's first half; tests)
+# Not set -e: at boot it carries on and says what went wrong in the journal.
+set -u
+BOOT=${BOOT:-/boot/atv}
+FILE=$BOOT/wifi.txt
+SSHCONF=${SSHCONF:-/etc/wpa_supplicant/applereplay-wlan0.conf}
+RUN=${RUN:-/run/applereplay-wifi}
+CONF=$RUN/wpa_supplicant.conf
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+say() { echo "applereplay-wifi: $*" >&2; }
+
+# parse FILE: wifi.txt's ssid= and password= (anything after the first =, a
+# Windows line end dropped, # lines and blank lines ignored) as a
+# wpa_supplicant config, the name as hex and the key hashed, on stdout.
+parse() {
+    ssid=$(tr -d '\r' < "$1" | sed -n 's/^ssid=//p' | head -1)
+    pass=$(tr -d '\r' < "$1" | sed -n 's/^password=//p' | head -1)
+    [ -n "$ssid" ] || { say "no ssid= line in $1"; return 1; }
+    [ ${#ssid} -le 32 ] || { say "the network name is longer than 32 characters"; return 1; }
+    hex=$(printf '%s' "$ssid" | od -An -tx1 | tr -d ' \n')
+    printf 'ctrl_interface=DIR=/run/wpa_supplicant GROUP=netdev\nupdate_config=0\nnetwork={\n\tssid=%s\n\tscan_ssid=1\n' "$hex"
+    if [ -z "$pass" ]; then
+        printf '\tkey_mgmt=NONE\n}\n'
+        return 0
+    fi
+    [ ${#pass} -ge 8 ] && [ ${#pass} -le 63 ] || { say "a WPA password has 8 to 63 characters"; return 1; }
+    psk=$(printf '%s\n' "$pass" | wpa_passphrase "$ssid" 2>/dev/null | sed -n 's/^[[:space:]]*psk=\([0-9a-f]\{64\}\)$/\1/p')
+    [ -n "$psk" ] || { say "wpa_passphrase couldn't hash the password"; return 1; }
+    printf '\tpsk=%s\n}\n' "$psk"
+}
+
+# choose: the network to use, from wifi.txt or else the one set over SSH,
+# into $CONF, and its source (boot-file, ssh or none) into $RUN/source.
+choose() {
+    umask 077
+    mkdir -p "$RUN"
+    rm -f "$CONF"
+    source=none
+    mounted=
+    if ! mountpoint -q "$BOOT"; then mount -o ro "$BOOT" 2>/dev/null && mounted=1; fi
+    if [ -f "$FILE" ]; then
+        if parse "$FILE" > "$CONF.new"; then
+            mv "$CONF.new" "$CONF"; source=boot-file
+        else
+            rm -f "$CONF.new"; say "ignoring $FILE (see above)"
+        fi
+    fi
+    [ -z "$mounted" ] || umount "$BOOT"
+    if [ $source = none ] && [ -f "$SSHCONF" ]; then
+        cp "$SSHCONF" "$CONF" && source=ssh
+    fi
+    echo $source > "$RUN/source"
+}
+
+start() {
+    choose
+    source=$(cat "$RUN/source")
+    if [ "$source" = none ]; then
+        say "no network set (no wifi.txt on the boot partition, none set with tools/update-box wifi)"
+        return 0
+    fi
+    # The card appears once b43 has loaded its firmware.
+    i=0
+    while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
+    if [ ! -e /sys/class/net/wlan0 ]; then
+        say "a network is set ($source), but there is no wlan0 (no b43 firmware in this image?)"
+        return 0
+    fi
+    say "joining the network from $source"
+    ifup wlan0
+    # ifup returns 0 even when DHCP got nothing: dhclient then keeps trying in
+    # the background, with wpa_supplicant, so the box joins once the network
+    # is in range. Say what happened from the address.
+    addr=$(ip -4 -br addr show wlan0 2>/dev/null | awk '{ print $3 }')
+    if [ -n "$addr" ]; then
+        say "wlan0: $addr"
+    else
+        say "wlan0 has no address yet (wrong password, or out of range?); it keeps trying in the background (see wpa_supplicant's and dhclient's messages)"
+    fi
+    return 0
+}
+
+stop() {
+    if ifquery --state wlan0 > /dev/null 2>&1; then ifdown wlan0; fi
+    return 0
+}
+
+case ${1:-} in
+start) start ;;
+choose) choose ;;
+stop) stop ;;
+parse) [ $# -eq 2 ] || { say "usage: applereplay-wifi parse FILE"; exit 2; }; parse "$2" ;;
+set)
+    umask 077
+    t=$(mktemp)
+    cat > "$t"
+    if parse "$t" > "$SSHCONF.new"; then
+        rm -f "$t"; mv "$SSHCONF.new" "$SSHCONF"
+    else
+        rm -f "$t" "$SSHCONF.new"; exit 1
+    fi
+    ;;
+unset) rm -f "$SSHCONF" ;;
+status)
+    src=$(cat "$RUN/source" 2>/dev/null || echo "not started")
+    echo "network from: $src"
+    mounted=
+    if ! mountpoint -q "$BOOT"; then mount -o ro "$BOOT" 2>/dev/null && mounted=1; fi
+    if [ -f "$FILE" ]; then echo "wifi.txt on the boot partition: yes (it wins over SSH)"; else echo "wifi.txt on the boot partition: no"; fi
+    [ -z "$mounted" ] || umount "$BOOT"
+    if [ -f "$SSHCONF" ]; then echo "set over SSH: yes"; else echo "set over SSH: no"; fi
+    if [ -e /sys/class/net/wlan0 ]; then
+        echo "wlan0: $(cat /sys/class/net/wlan0/operstate), address $(ip -4 -br addr show wlan0 | awk '{ print $3 }')"
+        iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*\(signal\|freq\): /  \1: /p'
+    else
+        echo "wlan0: not present (no b43 firmware?)"
+    fi
+    ;;
+*) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

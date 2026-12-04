@@ -48,8 +48,8 @@ started it normally, and it hasn't happened again.
   will work:** the small black boxes that followed (second generation
   onwards, including Apple TV HD and 4K) are different, ARM-based machines
   that can't run this at all.
-- A TV with HDMI, wired Ethernet (for SSH; optional for playing) and a USB
-  keyboard.
+- A TV with HDMI, a network for SSH (wired Ethernet, or Wi-Fi through the
+  Apple TV's own card; optional for playing) and a USB keyboard.
 - A USB hub, because the Apple TV has a single USB port and it has to take
   both the stick and the keyboard. A powered hub (one with its own power
   supply) is strongly recommended: under USB's rules an unpowered hub may
@@ -166,7 +166,8 @@ image's fallback) instead, in `out/devbuild/sdl1`.
 ```
 tests/run                # everything that needs no Apple TV (see below for how long)
 tests/run static         # one test by name (the files in tests/): static, image,
-                         # stretch, screen-factor, keys, devroot, linapple-upstream, box
+                         # stretch, screen-factor, keys, devroot, linapple-upstream,
+                         # totalreplay, update-box, wifi, box, perf
 TEST_BOX=1 tests/run     # also checks a running box: services, display and sound setup, 60 fps
 ```
 
@@ -219,11 +220,31 @@ address, then Total Replay, about a minute after power-on.
   numeric keypad is the joystick: 1-9 for directions, 0 and `.` for the
   buttons. If you plug a controller in later, press F12 to restart the
   emulator.
+- **Wi-Fi:** the Apple TV's built-in AirPort card works too (2.4 and 5 GHz).
+  Tell it your network one of two ways. Either put a file called `wifi.txt`
+  on the stick's `BOOT` partition (any computer can edit it) with two lines:
+
+  ```
+  ssid=Your network's name
+  password=its password
+  ```
+
+  and the box joins it at every boot (leave the password empty for an open
+  network). Or, with the box on Ethernet, run `tools/update-box wifi`: it asks
+  for the name and password and stores only a hashed key on the box.
+  `wifi.txt`, when present, wins; `tools/update-box wifi --check` says which
+  is in use and how the connection is. With both connected, Ethernet stays
+  the box's main route, and pulling its cable falls back to Wi-Fi (plugging
+  it back in returns to Ethernet, no reboot needed). The password in `wifi.txt` sits on the stick as plain
+  text: delete the file to rely on the hashed one alone. Wi-Fi needs
+  Broadcom's firmware, which the build downloads (Debian's
+  `firmware-b43-installer`, checked against a known checksum); if that
+  download fails, the build carries on without Wi-Fi and says so.
 - **SSH:** `ssh -i out/ssh/totalreplay_ed25519 apple@applereplay.local`. User
   `apple` has passwordless sudo, so the key is as good as root: keep it safe.
 - **Security:** the box is meant for a home network. A firewall lets in only
   SSH, its name on the network (mDNS) and ping. It never updates itself:
-  rebuild now and then, or run `sudo apt update && sudo apt upgrade` on it;
+  rebuild now and then, or run `tools/update-box packages` for it;
   `env/vuln-check` tells you when Debian has fixes your image lacks. A
   weekly check on GitHub does the same for the project's reference build and
   opens an issue when there is something to fix.

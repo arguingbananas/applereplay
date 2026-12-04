@@ -1,0 +1,58 @@
+# The box's Wi-Fi script (overlay/usr/local/sbin/applereplay-wifi): how it reads
+# wifi.txt from the boot partition, and that it chooses wifi.txt over a network
+# set with tools/update-box wifi. Runs it on the build host against scratch
+# directories (BOOT, SSHCONF, RUN), with the host's wpa_passphrase.
+WIFI=$PROJECT/overlay/usr/local/sbin/applereplay-wifi
+command -v wpa_passphrase > /dev/null || skip "no wpa_passphrase on this host (package wpasupplicant)"
+T=$SCRATCH/wifi
+rm -rf "$T" && mkdir -p "$T"
+
+# IEEE 802.11i's test vector: passphrase "password" on network "IEEE".
+IEEE_PSK=f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e
+check "a network's key is hashed (802.11i's test vector) and its name written as hex" sh -c "
+    printf 'ssid=IEEE\npassword=password\n' > '$T/ieee.txt'
+    out=\$('$WIFI' parse '$T/ieee.txt')
+    echo \"\$out\" | grep -qx '	ssid=49454545' && echo \"\$out\" | grep -qx '	psk=$IEEE_PSK' &&
+        ! echo \"\$out\" | grep -q 'password' || { echo \"\$out\"; exit 1; }"
+check "a file saved on Windows (CR LF line ends) gives the same key" sh -c "
+    printf 'ssid=IEEE\r\npassword=password\r\n' > '$T/crlf.txt'
+    '$WIFI' parse '$T/crlf.txt' | grep -qx '	psk=$IEEE_PSK'"
+check "comments, blank lines and an = inside the password are fine" sh -c "
+    printf '# my network\n\nssid=Home\npassword=a=b=c=d=e\n' > '$T/eq.txt'
+    want=\$(printf '%s\n' 'a=b=c=d=e' | wpa_passphrase Home | sed -n 's/^[[:space:]]*psk=\([0-9a-f]\{64\}\)\$/\1/p')
+    '$WIFI' parse '$T/eq.txt' | grep -qx \"	psk=\$want\""
+check "a name with spaces and quotes is kept exactly (as hex)" sh -c "
+    printf 'ssid=Bob'\"'\"'s \"5G\" net\npassword=password\n' > '$T/q.txt'
+    '$WIFI' parse '$T/q.txt' | grep -qx '	ssid=426f6227732022354722206e6574'"
+check "an empty password means an open network" sh -c "
+    printf 'ssid=Cafe\npassword=\n' > '$T/open.txt'
+    '$WIFI' parse '$T/open.txt' | grep -qx '	key_mgmt=NONE'"
+check "no ssid, a password under 8 or over 63 characters are refused" sh -c "
+    printf 'password=password\n' > '$T/a.txt'; printf 'ssid=X\npassword=short\n' > '$T/b.txt'
+    printf 'ssid=X\npassword=%s\n' \$(printf '%064d' 0) > '$T/c.txt'
+    for f in a b c; do if '$WIFI' parse \"$T/\$f.txt\" > /dev/null 2>&1; then echo \"\$f accepted\"; exit 1; fi; done"
+
+# Which network wins: wifi.txt, else the one set over SSH, else none
+# ("choose", the first half of what runs at boot, on scratch directories).
+wifi_source() {
+    rm -rf "$T/run" && mkdir -p "$T/run"
+    BOOT=$T/boot SSHCONF=$T/sshconf RUN=$T/run "$WIFI" choose 2> "$T/start.err" < /dev/null
+    cat "$T/run/source"
+}
+source_order() {
+    mkdir -p "$T/boot" && rm -f "$T/boot/wifi.txt" "$T/sshconf"
+    [ "$(wifi_source)" = none ] || { echo "with nothing set: $(cat "$T/run/source")"; return 1; }
+    printf 'ssid=SshNet\npassword=password\n' | BOOT=$T/boot SSHCONF=$T/sshconf "$WIFI" set || return 1
+    [ "$(wifi_source)" = ssh ] && grep -q '^	ssid=5373684e6574$' "$T/run/wpa_supplicant.conf" ||
+        { echo "with SSH only: $(cat "$T/run/source")"; return 1; }
+    printf 'ssid=FileNet\npassword=password\n' > "$T/boot/wifi.txt"
+    [ "$(wifi_source)" = boot-file ] && grep -q '^	ssid=46696c654e6574$' "$T/run/wpa_supplicant.conf" ||
+        { echo "with both: $(cat "$T/run/source")"; cat "$T/start.err"; return 1; }
+    [ "$(stat -c %a "$T/run/wpa_supplicant.conf")" = 600 ] || { echo "the config made from wifi.txt isn't private (600)"; return 1; }
+    # A broken wifi.txt is ignored, and the network set over SSH is used.
+    printf 'password=password\n' > "$T/boot/wifi.txt"
+    [ "$(wifi_source)" = ssh ] || { echo "with a broken wifi.txt: $(cat "$T/run/source")"; return 1; }
+    [ "$(stat -c %a "$T/sshconf")" = 600 ] && [ "$(stat -c %a "$T/run/wpa_supplicant.conf")" = 600 ] ||
+        { echo "the configs aren't private (600)"; return 1; }
+}
+check "wifi.txt wins over a network set over SSH, which wins over none; a broken wifi.txt is ignored" source_order

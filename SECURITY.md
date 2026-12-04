@@ -27,7 +27,13 @@ a hostile network or for people you don't trust near the box.
 - **Firewall:** the box answers SSH, mDNS (its name, `applereplay.local`) and
   ping, and drops everything else (`overlay/etc/nftables.conf`).
 - **Physical access is full access.** The box logs in by itself to run the
-  game, and anyone who can reach the USB stick can read or replace it.
+  game, and anyone who can reach the USB stick can read or replace it. That
+  includes a Wi-Fi password in `wifi.txt` on its boot partition, which is
+  plain text; a network set with `tools/update-box wifi` is stored only as a
+  hashed key (which still lets the box, or whoever copies it, join that
+  network).
+- **Wi-Fi changes nothing else:** the firewall applies to every interface, so
+  the box answers the same few things on Wi-Fi as on Ethernet.
 - **Updates don't install themselves.** The image is a snapshot of Debian 12
   from the day you built it. To pick up Debian's security fixes, rebuild and
   rewrite the stick, or update the running box over SSH without losing its

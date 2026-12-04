@@ -46,6 +46,14 @@ act() {  # act PLANFILE
     if grep -q '^udev ' "$plan"; then udevadm control --reload; fi
     if grep -q '^journald ' "$plan"; then systemctl restart systemd-journald; fi
     if grep -q '^triggerhappy ' "$plan"; then systemctl restart triggerhappy; fi
+    # enable:NAME, a service the overlay adds: enabled and started (and on a
+    # rollback that removed its file, nothing to do).
+    for s in $(sed -n 's/^enable:\([^ ]*\) .*/\1/p' "$plan" | sort -u); do
+        if [ -f "/etc/systemd/system/$s.service" ]; then
+            systemctl enable -q "$s"
+            systemctl is-active -q "$s" || systemctl start "$s"
+        fi
+    done
     for s in $(sed -n 's/^service:\([^ ]*\) .*/\1/p' "$plan" | sort -u); do
         if systemctl is-active -q "$s"; then systemctl restart "$s"; fi
     done

@@ -34,6 +34,14 @@
 #                                      reboot, check it comes back on them
 #   tools/update-box kernel --rollback [host]
 #                                      the previous ones back, and reboot
+#   tools/update-box wifi [host]       set the Wi-Fi network (asks for its name
+#                                      and password here; only a hashed key
+#                                      goes to the box) and join it
+#   tools/update-box wifi --check [host]
+#                                      where the box's network comes from, and
+#                                      wlan0's state
+#   tools/update-box wifi --off [host] forget the network set here (a wifi.txt
+#                                      on the boot partition still wins)
 # A box that doesn't come back after a kernel update needs its stick: put it
 # in this computer and run tools/boot-recover (no root needed).
 # host defaults to apple@applereplay.local. The box's /etc/applereplay-release
@@ -52,9 +60,12 @@ cmd=${1:-}
 [ $# -gt 0 ] && shift
 check_only=
 rollback_overlay=
+wifi_off=
 case $cmd:${1:-} in
 packages:--check | overlay:--check | totalreplay:--check | kernel:--check) check_only=1; shift ;;
 overlay:--rollback | totalreplay:--rollback | kernel:--rollback) rollback_overlay=1; shift ;;
+wifi:--check) check_only=1; shift ;;
+wifi:--off) wifi_off=1; shift ;;
 esac
 host=${1:-apple@applereplay.local}
 PREV=/usr/local/lib/totalreplay/previous
@@ -252,6 +263,7 @@ packages() {
 # kiosk: restart it (X too); triggerhappy, journald, service:NAME: restart
 # that; daemon-reload, udev: reload; firewall, ssh: apply under a guard that
 # undoes them unless a new SSH login works; sudoers: checked with visudo;
+# enable:NAME: a service the overlay adds, enabled and started;
 # nextboot: takes effect at the next boot; mach_kernel: goes into the
 # initramfs, so only with a rebuilt mach_kernel (tools/update-box kernel);
 # none: nothing to do.
@@ -265,6 +277,9 @@ overlay_actions() {
     /etc/udev/rules.d/*) echo "udev $1" ;;
     /etc/systemd/system/applereplay-hdmi-audio.service) echo "daemon-reload $1"; echo "service:applereplay-hdmi-audio $1" ;;
     /usr/local/sbin/applereplay-hdmi-audio) echo "service:applereplay-hdmi-audio $1" ;;
+    /etc/systemd/system/applereplay-wifi.service) echo "daemon-reload $1"; echo "enable:applereplay-wifi $1"; echo "service:applereplay-wifi $1" ;;
+    /usr/local/sbin/applereplay-wifi | /etc/network/interfaces.d/wlan0) echo "service:applereplay-wifi $1" ;;
+    /etc/sysctl.d/*) echo "service:systemd-sysctl $1" ;;
     /etc/systemd/journald.conf.d/*) echo "journald $1" ;;
     /etc/nftables.conf) echo "firewall $1" ;;
     /etc/ssh/sshd_config.d/*) echo "ssh $1" ;;
@@ -601,8 +616,43 @@ kernel() {
     echo "$host is back on kernel $kver with the new mach_kernel. Undo with: tools/update-box kernel --rollback"
 }
 
+# Wi-Fi (overlay/usr/local/sbin/applereplay-wifi does the box's side): a
+# network set here is kept hashed on the box; a wifi.txt on the boot partition
+# wins over it, so a box can be moved to another network without SSH.
+W=/usr/local/sbin/applereplay-wifi
+wifi() {
+    box true || die "can't reach $host"
+    box test -x $W || die "$host has no Wi-Fi support yet: tools/update-box overlay installs it (the packages come with a new image)"
+    if [ -n "$check_only" ]; then
+        box "sudo $W status"
+        return 0
+    fi
+    if [ -n "$wifi_off" ]; then
+        box "sudo $W unset && sudo systemctl restart applereplay-wifi"
+        box "sudo $W status"
+        return 0
+    fi
+    [ -t 0 ] || die "wifi asks for the network's name and password: run it in a terminal"
+    printf "Wi-Fi network name (SSID): "
+    read -r ssid
+    printf "Password (empty for an open network; not shown): "
+    stty -echo
+    read -r pass || true
+    stty echo
+    echo
+    # On stdin, so the password is never on a command line (ps); the box keeps
+    # only the hashed key.
+    printf 'ssid=%s\npassword=%s\n' "$ssid" "$pass" | box "sudo $W set" ||
+        die "the box didn't accept that network (see above)"
+    pass=
+    echo "Saved on $host (hashed); joining it..."
+    box "sudo systemctl restart applereplay-wifi"
+    box "sudo $W status"
+}
+
 case $cmd in
 status) status ;;
+wifi) wifi ;;
 kernel) kernel ;;
 linapple) linapple ;;
 rollback) rollback ;;

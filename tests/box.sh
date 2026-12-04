@@ -37,6 +37,10 @@ box '
     echo "uname $(uname -r)"
     echo "sum_SDL2 $(sha256sum < /usr/local/bin/linapple-sdl2 | cut -d" " -f1)"
     echo "sum_SDL1 $(sha256sum < /usr/local/bin/linapple-sdl1 | cut -d" " -f1)"
+    echo "linkdown $(cat /proc/sys/net/ipv4/conf/all/ignore_routes_with_linkdown)"
+    echo "wifisvc $(systemctl is-active applereplay-wifi 2>/dev/null)"
+    echo "wifisrc $(sudo cat /run/applereplay-wifi/source 2>/dev/null)"
+    echo "wlan0 $(ip -4 -br addr show wlan0 2>/dev/null | awk "{ print \$3 }")"
 ' > "$SCRATCH/box.txt" 2>&1
 B=$SCRATCH/box.txt
 has() { grep -qx "$1" "$B"; }
@@ -75,6 +79,20 @@ check "its services are running and none have failed" sh -c "
     grep -qx 'svc ssh active' '$B' && grep -qx 'failed 0' '$B'"
 check "the firewall is loaded and drops by default" sh -c "
     grep -qx 'svc nftables active' '$B' && grep -qx 'firewall 1' '$B'"
+check "a pulled Ethernet cable's routes are skipped (ignore_routes_with_linkdown)" grep -qx 'linkdown 1' "$B"
+# Wi-Fi: the service ran (an image from before 2026-12-04 has none: a skip);
+# with a network set (wifi.txt or tools/update-box wifi), wlan0 has an address.
+src=$(sed -n 's/^wifisrc //p' "$B")
+if grep -qx 'wifisvc active' "$B"; then
+    if [ -n "$src" ] && [ "$src" != none ]; then
+        check "Wi-Fi joined the network set by ${src} (wlan0 $(sed -n 's/^wlan0 //p' "$B"))" grep -qE '^wlan0 [0-9]+[.][0-9.]+/' "$B"
+    else
+        check "Wi-Fi has no network set (no wifi.txt, none from tools/update-box wifi), so wlan0 stays off" \
+            grep -qx 'wlan0 ' "$B"
+    fi
+else
+    echo "  skip  Wi-Fi (applereplay-wifi isn't running: an image from before Wi-Fi?)"
+fi
 # The Apple Remote: triggerhappy runs as apple with only the IR receiver open.
 check "the Apple Remote is watched by triggerhappy, as apple, and no other input device ($(sed -n 's/^thd //p' "$B"))" sh -c "
     ir=\$(sed -n 's/^irdev //p' '$B') && [ -n \"\$ir\" ] && grep -qx \"thd apple \$ir \" '$B'"
