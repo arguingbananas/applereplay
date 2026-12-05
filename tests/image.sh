@@ -159,12 +159,13 @@ check "the firewall drops what it doesn't name, and names SSH and mDNS" sh -c '
     grep -qx " *tcp dport 22 accept" etc/nftables.conf &&
     grep -qx " *udp dport 5353 accept" etc/nftables.conf'
 # The same files, checked by the image's own nft and systemd: the devroot is
-# the image's system, if it was made from this rootfs.tar. bwrap (env/devroot
+# the image's system plus its build tools, if it was made from this build's
+# rootfs-dev.tar. bwrap (env/devroot
 # run) drops every capability, so nft runs under unshare instead, which keeps
 # them inside its own user and network namespaces.
 D=$PROJECT/out/devroot
 # shellcheck disable=SC3013
-if [ -x "$D/usr/sbin/nft" ] && ! [ "$PROJECT/out/rootfs.tar" -nt "$D/.devroot-from" ]; then
+if [ -x "$D/usr/sbin/nft" ] && ! [ "$PROJECT/out/rootfs-dev.tar" -nt "$D/.devroot-from" ]; then
     # Ubuntu (24.04 on) can forbid unprivileged user namespaces to programs
     # without an AppArmor profile, unshare among them; nft can't check rules
     # without one, so the check is skipped there.
@@ -181,7 +182,7 @@ if [ -x "$D/usr/sbin/nft" ] && ! [ "$PROJECT/out/rootfs.tar" -nt "$D/.devroot-fr
             plymouth-halt.service plymouth-poweroff.service 2>&1") && [ -z "$out" ] ||
             { echo "$out"; exit 1; }' sh "$PROJECT"
 else
-    echo "  skip  nft -c and systemd-analyze verify (no devroot made from this rootfs.tar; run env/devroot init)"
+    echo "  skip  nft -c and systemd-analyze verify (no devroot made from this rootfs-dev.tar; run env/devroot init)"
 fi
 check "the root services are confined to the one capability each needs (the splash's to none)" sh -c '
     grep -qx "CapabilityBoundingSet=CAP_SYS_ADMIN" etc/systemd/system/applereplay-fb-wc.service &&
@@ -191,6 +192,21 @@ check "the root services are confined to the one capability each needs (the spla
         grep -qx "ProtectSystem=strict" etc/systemd/system/$u.service &&
         grep -qx "NoNewPrivileges=yes" etc/systemd/system/$u.service || exit 1
     done'
+# hooks/remove-build-tools.sh: the image has no compiler, keeps nm and
+# readelf (tools/fps) and the kernel headers (the vulnerability check), and
+# rootfs-dev.tar, from which env/devroot builds, is the same build's system.
+check "no compiler or build tool in the image; binutils and linux-libc-dev kept" sh -c '
+    for p in build-essential gcc gcc-12 g++ g++-12 cpp make cmake pkg-config libc6-dev libsdl2-dev zlib1g-dev; do
+        awk -v p="$p" "/^Package: /{n=\$2} /^Status: install ok installed/{if(n==p)f=1} END{exit !f}" "$1" && { echo "$p is installed"; exit 1; }
+    done
+    for p in binutils linux-libc-dev; do
+        awk -v p="$p" "/^Package: /{n=\$2} /^Status: install ok installed/{if(n==p)f=1} END{exit !f}" "$1" || { echo "$p is missing"; exit 1; }
+    done; exit 0' sh "$R/var/lib/dpkg/status"
+check "out/rootfs-dev.tar is this build's system with the build tools (same linapple, has g++)" sh -c '
+    [ -f "$1/out/rootfs-dev.tar" ] || { echo "no out/rootfs-dev.tar: run ./build.sh"; exit 1; }
+    tar -tf "$1/out/rootfs-dev.tar" ./usr/bin/g++-12 > /dev/null 2>&1 || { echo "no g++ in it"; exit 1; }
+    tar -xOf "$1/out/rootfs-dev.tar" ./usr/local/bin/linapple-sdl2 | cmp -s - "$2/usr/local/bin/linapple-sdl2" ||
+        { echo "its linapple-sdl2 differs from the image'"'"'s"; exit 1; }' sh "$PROJECT" "$R"
 check "linapple is built without its FTP client (no libcurl)" sh -c '
     for b in usr/local/bin/linapple-sdl2 usr/local/bin/linapple-sdl1; do
         if grep -q "libcurl\.so" "$b"; then echo "$b links libcurl"; exit 1; fi

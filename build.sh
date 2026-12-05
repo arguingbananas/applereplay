@@ -82,7 +82,7 @@ chmod -R a+rX "$KEYRING"
 
 STAGE=/var/tmp/stage
 COMPONENTS="main contrib non-free non-free-firmware"
-rm -f "$OUT/rootfs.tar" "$OUT/boot/vmlinuz" "$OUT/boot/initrd"
+rm -f "$OUT/rootfs.tar" "$OUT/rootfs-dev.tar" "$OUT/boot/vmlinuz" "$OUT/boot/initrd"
 
 mmdebstrap \
     --mode=unshare \
@@ -100,7 +100,13 @@ mmdebstrap \
     --customize-hook="upload '$HERE/logo/BootLogo.png' $STAGE/BootLogo.png" \
     --customize-hook="upload '$OUT/release' $STAGE/release" \
     --customize-hook="upload '$HERE/hooks/customize.sh' $STAGE/customize.sh" \
+    --customize-hook="upload '$HERE/hooks/remove-build-tools.sh' /var/tmp/remove-build-tools.sh" \
     --customize-hook='chroot "$1" sh /var/tmp/stage/customize.sh' \
+    --customize-hook='chroot "$1" tar --one-file-system --numeric-owner --exclude=./var/tmp/rootfs-dev.tar --exclude="./dev/*" -C / -cf /var/tmp/rootfs-dev.tar .' \
+    --customize-hook="download /var/tmp/rootfs-dev.tar '$OUT/rootfs-dev.tar'" \
+    --customize-hook='rm -f "$1/var/tmp/rootfs-dev.tar"' \
+    --customize-hook='chroot "$1" sh /var/tmp/remove-build-tools.sh' \
+    --customize-hook='rm -f "$1/var/tmp/remove-build-tools.sh"' \
     --customize-hook="download /vmlinuz '$OUT/boot/vmlinuz'" \
     --customize-hook="download /initrd.img '$OUT/boot/initrd'" \
     "$SUITE" "$OUT/rootfs.tar" \
@@ -110,4 +116,5 @@ mmdebstrap \
 
 echo
 echo "Built $OUT/rootfs.tar ($(file -b "$OUT/boot/vmlinuz" | grep -o 'version [^ ]*'))"
+echo "and $OUT/rootfs-dev.tar (the same system with linapple's build tools, for env/devroot)"
 echo "Next: ./mkimage.sh"
