@@ -243,6 +243,17 @@ address, then Total Replay, about a minute after power-on.
   download fails, the build carries on without Wi-Fi and says so.
 - **SSH:** `ssh -i out/ssh/totalreplay_ed25519 apple@applereplay.local`. User
   `apple` has passwordless sudo, so the key is as good as root: keep it safe.
+  `build.sh` makes it without a passphrase, so the first build runs
+  unattended; give it one afterwards, so that copies of it (backups,
+  snapshots) are no use to anyone else:
+
+  ```
+  ssh-keygen -p -f out/ssh/totalreplay_ed25519     # once: set a passphrase
+  ssh-add -t 12h out/ssh/totalreplay_ed25519       # each session: load it
+  ```
+
+  The tools and tests then use it through ssh-agent, and say so when it
+  isn't loaded (`env/box-key --status` tells which case you're in).
 - **Security:** the box is meant for a home network. A firewall lets in only
   SSH, its name on the network (mDNS) and ping. It never updates itself:
   rebuild now and then, or run `tools/update-box packages` for it;

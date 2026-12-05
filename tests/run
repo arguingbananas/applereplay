@@ -6,6 +6,12 @@ set -u
 TESTS=$(cd "$(dirname "$0")" && pwd)
 export TESTS
 mkdir -p "$TESTS/../out/test"
+# With TEST_BOX=1 the box tests need the box's key usable without a prompt
+# (no passphrase, or loaded in ssh-agent): say so at once, not as failures.
+if [ "${TEST_BOX:-}" = 1 ] && ! "$TESTS/../env/box-key"; then
+    echo "Some tests FAILED."
+    exit 1
+fi
 
 if [ $# -eq 0 ]; then
     for f in "$TESTS"/*.sh; do

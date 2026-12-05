@@ -1,0 +1,26 @@
+#!/bin/sh
+# Can SSH use the box's key (out/ssh/totalreplay_ed25519) without asking for a
+# passphrase? Yes if the key has none, or if ssh-agent holds it. Used before
+# connecting by tools/update-box, env/devroot install and the box tests, which
+# run ssh in batch mode and would otherwise fail with a bare "Permission
+# denied". Exits 0, or prints what to do and exits 1.
+#   env/box-key            check
+#   env/box-key --status   say which case it is (no passphrase, in the agent)
+set -u
+ENV=$(cd "$(dirname "$0")" && pwd)
+KEY=${BOX_KEY:-$(dirname "$ENV")/out/ssh/totalreplay_ed25519}
+
+[ -f "$KEY" ] || { echo "no $KEY (the box's key; ./build.sh makes it)" >&2; exit 1; }
+if ssh-keygen -y -P '' -f "$KEY" > /dev/null 2>&1; then
+    [ "${1:-}" != --status ] || echo "the box's key has no passphrase (anyone who can read $KEY is root on the box)"
+    exit 0
+fi
+# Has a passphrase: the agent must hold it (matched by its public key).
+pub=$(cut -d' ' -f1,2 "$KEY.pub" 2>/dev/null)
+if [ -n "$pub" ] && ssh-add -L 2>/dev/null | cut -d' ' -f1,2 | grep -qxF "$pub"; then
+    [ "${1:-}" != --status ] || echo "the box's key has a passphrase and ssh-agent holds it"
+    exit 0
+fi
+echo "The box's key has a passphrase and isn't loaded. Load it, in a terminal:" >&2
+echo "  ssh-add -t 12h $KEY" >&2
+exit 1
