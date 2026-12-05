@@ -1,7 +1,8 @@
 #!/bin/sh
 # Build linapple for the box on the build host: a copy of the box's own system
-# (out/rootfs.tar: Debian 12, i386) that x86_64 CPUs run natively.
-#   env/devroot init             unpack out/rootfs.tar (again after ./build.sh)
+# (out/rootfs-dev.tar: Debian 12, i386, with the build tools the image lacks)
+# that x86_64 CPUs run natively.
+#   env/devroot init             unpack out/rootfs-dev.tar (again after ./build.sh)
 #   env/devroot build            build linapple-sdl2 from out/src/linapple
 #                                (DEVROOT_FRONTEND=sdl1: linapple-sdl1, the fbcon fallback)
 #   env/devroot install [host]   copy it to the box and restart the kiosk
@@ -19,7 +20,9 @@ FRONTEND=${DEVROOT_FRONTEND:-sdl2}
 case $FRONTEND in sdl1 | sdl2) ;; *) echo "env/devroot: DEVROOT_FRONTEND is sdl1 or sdl2" >&2; exit 1 ;; esac
 BUILD=${DEVROOT_BUILD:-$OUT/devbuild/$FRONTEND}
 SRC=${DEVROOT_SRC:-$OUT/src/linapple}
-TARBALL=${DEVROOT_TARBALL:-$OUT/rootfs.tar}
+# The image's system before build.sh took the build tools out (the image
+# itself has no compiler).
+TARBALL=${DEVROOT_TARBALL:-$OUT/rootfs-dev.tar}
 # Inside, the same paths as the image build, so the binary matches the image's.
 IN_SRC=/usr/local/src/linapple
 IN_BUILD=$IN_SRC/build-$FRONTEND

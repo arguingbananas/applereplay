@@ -159,7 +159,10 @@ Settings, as environment variables:
 `env/devroot` also reads `DEVROOT`, `DEVROOT_SRC`, `DEVROOT_BUILD` and
 `DEVROOT_TARBALL`, so the tests can point it at a scratch directory. Their
 defaults are `out/devroot`, `out/src/linapple`, `out/devbuild/sdl2` and
-`out/rootfs.tar`. `DEVROOT_FRONTEND=sdl1` builds the SDL1 frontend (the
+`out/rootfs-dev.tar` (the image's system with the compiler and libraries
+linapple is built with; `./build.sh` writes it alongside `out/rootfs.tar`
+and then takes those tools out of the image, which never compiles
+anything). `DEVROOT_FRONTEND=sdl1` builds the SDL1 frontend (the
 image's fallback) instead, in `out/devbuild/sdl1`.
 
 ## Tests

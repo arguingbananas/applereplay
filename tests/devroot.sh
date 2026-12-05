@@ -1,7 +1,7 @@
 # env/devroot: unpack the image's system, build linapple in it, install it.
 # Works on scratch copies in out/test, so the real out/devroot and the linapple
-# source are left alone. Needs out/rootfs.tar from ./build.sh.
-[ -f "$PROJECT/out/rootfs.tar" ] || skip "no out/rootfs.tar (run ./build.sh)"
+# source are left alone. Needs out/rootfs-dev.tar from ./build.sh.
+[ -f "$PROJECT/out/rootfs-dev.tar" ] || skip "no out/rootfs-dev.tar (run ./build.sh)"
 [ -d "$PROJECT/out/src/linapple/src" ] || skip "no out/src/linapple (run ./build.sh)"
 
 T=$SCRATCH/dr
@@ -31,7 +31,7 @@ check "changing one file recompiles only that file" sh -c "
     $D build >'$T/build.log' 2>&1 && [ \"\$(grep -c 'Building CXX object' '$T/build.log')\" = 1 ]"
 
 touch -d 2000-01-01 "$DEVROOT/.devroot-from"
-check "build warns when out/rootfs.tar is newer than the devroot" sh -c "
+check "build warns when out/rootfs-dev.tar is newer than the devroot" sh -c "
     $D build 2>&1 | grep -q 'newer than the devroot'"
 
 mkdir "$T/precious"
