@@ -34,6 +34,12 @@ a hostile network or for people you don't trust near the box.
   plain text; a network set with `tools/update-box wifi` is stored only as a
   hashed key (which still lets the box, or whoever copies it, join that
   network).
+- **Other USB devices aren't used.** A USB stick plugged into the box isn't
+  mounted (nothing on the box mounts disks by itself), and a USB network
+  adapter isn't brought up (only the built-in Ethernet and Wi-Fi are
+  configured). A device posing as a keyboard can type into the game, as a
+  keyboard can, and reach nothing else: no account on the box takes a
+  password, and the game's session starts over when it ends.
 - **Wi-Fi changes nothing else:** the firewall applies to every interface, so
   the box answers the same few things on Wi-Fi as on Ethernet.
 - **What Wi-Fi does add is the radio.** It stays off until a network is set.
