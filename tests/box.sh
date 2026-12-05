@@ -40,6 +40,7 @@ box '
     echo "linkdown $(cat /proc/sys/net/ipv4/conf/all/ignore_routes_with_linkdown)"
     echo "dhclient $(grep -cxE "(timeout 15|retry 10);" /etc/dhcp/dhclient.conf)"
     echo "ipv6off $(cat /proc/sys/net/ipv6/conf/all/disable_ipv6) $(cat /proc/sys/net/ipv6/conf/default/disable_ipv6)"
+    echo "harden $(cat /proc/sys/kernel/yama/ptrace_scope) $(cat /proc/sys/kernel/kptr_restrict) $(head -c 8 /proc/kallsyms)"
     echo "ipv6addrs $(ip -6 -o addr show | grep -vc " lo ")"
     echo "sshd6 $(sudo ss -tlnH "( sport = :22 )" | grep -c "\[")"
     echo "sshdT $(sudo /usr/sbin/sshd -T 2>/dev/null | grep -E "^(disableforwarding|allowusers|maxauthtries|logingracetime) " | sort | tr " " "=" | tr "\n" " ")"
@@ -90,6 +91,8 @@ check "sshd as running forwards nothing, lets in only apple, 3 tries, 30 s ($(se
     grep -qx 'sshdT allowusers=apple disableforwarding=yes logingracetime=30 maxauthtries=3 ' "$B"
 check "IPv6 is off: no IPv6 address outside loopback, and sshd listens on IPv4 only" sh -c "
     grep -qx 'ipv6off 1 1' '$B' && grep -qx 'ipv6addrs 0' '$B' && grep -qx 'sshd6 0' '$B'"
+check "ptrace_scope 1, kptr_restrict 1, kernel addresses zero for apple ($(sed -n 's/^harden //p' "$B"))" \
+    grep -qx 'harden 1 1 00000000' "$B"
 # Wi-Fi: the service ran (an image from before 2026-12-04 has none: a skip);
 # with a network set (wifi.txt or tools/update-box wifi), wlan0 has an address.
 src=$(sed -n 's/^wifisrc //p' "$B")
