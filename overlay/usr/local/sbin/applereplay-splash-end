@@ -11,9 +11,22 @@ set -u
 # IPv6 address can arrive a second before the IPv4 one (seen 2026-12-04: the
 # splash drew an IPv6 address as nonsense).
 ipv4() { hostname -I | tr ' ' '\n' | grep -m1 -E '^[0-9]{1,3}([.][0-9]{1,3}){3}$'; }
-[ "${1:-}" = --ipv4 ] && { ipv4; exit 0; }   # tests: what would be shown
+# How long to wait for one: 10 s, or 30 s when a Wi-Fi network is set (it joins
+# alongside Ethernet and, with no cable, can come a little after networking;
+# with a cable, Ethernet's address is there at once, so this costs nothing).
+wait_limit() {
+    if [ -f "${WIFI_RUN:-/run/applereplay-wifi}/wpa_supplicant.conf" ] ||
+        [ -f "${WIFI_SSHCONF:-/etc/wpa_supplicant/applereplay-wlan0.conf}" ]; then
+        echo 30
+    else
+        echo 10
+    fi
+}
+[ "${1:-}" = --ipv4 ] && { ipv4; exit 0; }         # tests: what would be shown
+[ "${1:-}" = --wait-limit ] && { wait_limit; exit 0; }   # tests: how long it waits
+limit=$(wait_limit)
 i=0
-while [ $i -lt 10 ] && [ -z "$(ipv4)" ]; do sleep 1; i=$((i + 1)); done
+while [ $i -lt "$limit" ] && [ -z "$(ipv4)" ]; do sleep 1; i=$((i + 1)); done
 ip=$(ipv4)
 if [ -n "$ip" ] && plymouth display-message --text="IP $ip"; then
     : > /run/totalreplay/address-shown

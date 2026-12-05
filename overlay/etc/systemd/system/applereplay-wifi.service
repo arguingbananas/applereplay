@@ -5,6 +5,9 @@ Description=Join the Wi-Fi network set on the boot partition or over SSH
 # its cable has its Wi-Fi address in time for the boot splash to show it.
 After=local-fs.target network-pre.target
 Wants=network-pre.target
+# Not Before=network.target, though it brings an interface up: the login on
+# tty1 (the kiosk) waits for network.target, so every boot would wait for
+# Wi-Fi to join. At shutdown, wlan0 may then go down alongside sshd.
 
 [Service]
 Type=oneshot
