@@ -156,8 +156,10 @@ check "SSH takes keys only, never root" sh -c '
     grep -qx "PermitRootLogin no" etc/ssh/sshd_config.d/*.conf'
 check "the firewall drops what it doesn't name, and names SSH and mDNS" sh -c '
     grep -q "hook input priority filter; policy drop;" etc/nftables.conf &&
-    grep -qx " *tcp dport 22 accept" etc/nftables.conf &&
-    grep -qx " *udp dport 5353 accept" etc/nftables.conf'
+    grep -qx " *ip saddr @local_ipv4 tcp dport 22 accept" etc/nftables.conf &&
+    grep -qx " *ip saddr @local_ipv4 udp dport 5353 accept" etc/nftables.conf &&
+    grep -qx " *elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }" etc/nftables.conf &&
+    ! grep -qE "^ *(tcp|udp) dport (22|5353) accept" etc/nftables.conf'
 # The same files, checked by the image's own nft and systemd: the devroot is
 # the image's system plus its build tools, if it was made from this build's
 # rootfs-dev.tar. bwrap (env/devroot

@@ -152,7 +152,10 @@ private_ip='\b(10\.[0-9]+|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]+\.[0-9]+\b
 personal_email='@(gmail|yahoo|outlook|hotmail|icloud)\.'
 no_leaks() {
     ! { git grep -nE '/home/[a-z]+' -- . ':!env/keyring' | grep -v '/home/apple'
-        git grep -nE "$private_ip|$personal_email" -- . ':!env/keyring' ':!tests/static.sh'
+        # The private ranges themselves (the firewall names them) aren't anyone's
+        # address: a line counts only if something else is left once they're out.
+        git grep -nE "$private_ip|$personal_email" -- . ':!env/keyring' ':!tests/static.sh' |
+            sed -E 's#(10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16)##g' | grep -E "$private_ip|$personal_email"
       } | grep .
 }
 check "no home paths, private IPs or personal email addresses are tracked" no_leaks

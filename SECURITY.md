@@ -27,7 +27,11 @@ a hostile network or for people you don't trust near the box.
 - **Don't share a built image.** It contains the box's private SSH host keys
   and accepts your key.
 - **Firewall:** the box answers SSH, mDNS (its name, `applereplay.local`) and
-  ping, and drops everything else (`overlay/etc/nftables.conf`).
+  ping, and drops everything else (`overlay/etc/nftables.conf`). SSH and mDNS
+  are taken only from private and link-local addresses (10.0.0.0/8,
+  172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16), so a box that ends up with a
+  public address can't be reached from the internet. A network whose own
+  addresses are public needs them added to `local_ipv4` in that file.
 - **Physical access is full access.** The box logs in by itself to run the
   game, and anyone who can reach the USB stick can read or replace it. That
   includes a Wi-Fi password in `wifi.txt` on its boot partition, which is

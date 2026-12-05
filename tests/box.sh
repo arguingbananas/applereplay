@@ -14,6 +14,7 @@ box '
     echo "fb $(cat /proc/fb)"
     for s in applereplay-fb-wc applereplay-hdmi-audio ssh nftables; do echo "svc $s $(systemctl is-active $s)"; done
     echo "firewall $(sudo nft list chain inet filter input 2>/dev/null | grep -c "policy drop")"
+    echo "fwlocal $(sudo nft list chain inet filter input 2>/dev/null | grep -cE "ip saddr @local_ipv4 (tcp dport 22|udp dport 5353) accept") $(sudo nft list chain inet filter input 2>/dev/null | grep -cE "^\s*(tcp dport 22|udp dport 5353) accept")"
     echo "failed $(systemctl --failed --no-legend | wc -l)"
     echo "mtrr $(sudo grep -c write-combining /proc/mtrr)"
     echo "stream $(head -1 /proc/asound/card0/pcm3p/sub0/status)"
@@ -85,6 +86,7 @@ check "its services are running and none have failed" sh -c "
     grep -qx 'svc ssh active' '$B' && grep -qx 'failed 0' '$B'"
 check "the firewall is loaded and drops by default" sh -c "
     grep -qx 'svc nftables active' '$B' && grep -qx 'firewall 1' '$B'"
+check "the firewall takes SSH and mDNS only from private and link-local addresses" grep -qx 'fwlocal 2 0' "$B"
 check "a pulled Ethernet cable's routes are skipped (ignore_routes_with_linkdown)" grep -qx 'linkdown 1' "$B"
 check "dhclient gives up after 15 s and tries again after 10 (a box updated with update-box overlay too)" grep -qx 'dhclient 2' "$B"
 check "sshd as running forwards nothing, lets in only apple, 3 tries, 30 s ($(sed -n 's/^sshdT //p' "$B"))" \
