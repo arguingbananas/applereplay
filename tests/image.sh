@@ -109,6 +109,10 @@ check "IPv6 is off (all interfaces, later ones too) and sshd listens on IPv4 onl
             { echo "net.ipv6.conf.$i.disable_ipv6 not set"; exit 1; }
     done
     grep -qx "AddressFamily inet" etc/ssh/sshd_config.d/totalreplay.conf || { echo "sshd not IPv4 only"; exit 1; }'
+check "sshd forwards nothing, lets in only apple, with 3 tries and 30 s to log in" sh -c '
+    for l in "DisableForwarding yes" "AllowUsers apple" "MaxAuthTries 3" "LoginGraceTime 30"; do
+        grep -qx "$l" etc/ssh/sshd_config.d/totalreplay.conf || { echo "missing: $l"; exit 1; }
+    done'
 # The Apple Remote: triggerhappy runs as apple, watches only the IR receiver
 # (not every input device, and no udev rule hands it new ones), and maps the
 # white remote's six buttons.

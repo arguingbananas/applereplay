@@ -42,6 +42,7 @@ box '
     echo "ipv6off $(cat /proc/sys/net/ipv6/conf/all/disable_ipv6) $(cat /proc/sys/net/ipv6/conf/default/disable_ipv6)"
     echo "ipv6addrs $(ip -6 -o addr show | grep -vc " lo ")"
     echo "sshd6 $(sudo ss -tlnH "( sport = :22 )" | grep -c "\[")"
+    echo "sshdT $(sudo /usr/sbin/sshd -T 2>/dev/null | grep -E "^(disableforwarding|allowusers|maxauthtries|logingracetime) " | sort | tr " " "=" | tr "\n" " ")"
     echo "wifisvc $(systemctl is-active applereplay-wifi 2>/dev/null)"
     echo "wifisrc $(sudo cat /run/applereplay-wifi/source 2>/dev/null)"
     echo "wlan0 $(ip -4 -br addr show wlan0 2>/dev/null | awk "{ print \$3 }")"
@@ -85,6 +86,8 @@ check "the firewall is loaded and drops by default" sh -c "
     grep -qx 'svc nftables active' '$B' && grep -qx 'firewall 1' '$B'"
 check "a pulled Ethernet cable's routes are skipped (ignore_routes_with_linkdown)" grep -qx 'linkdown 1' "$B"
 check "dhclient gives up after 15 s and tries again after 10 (a box updated with update-box overlay too)" grep -qx 'dhclient 2' "$B"
+check "sshd as running forwards nothing, lets in only apple, 3 tries, 30 s ($(sed -n 's/^sshdT //p' "$B"))" \
+    grep -qx 'sshdT allowusers=apple disableforwarding=yes logingracetime=30 maxauthtries=3 ' "$B"
 check "IPv6 is off: no IPv6 address outside loopback, and sshd listens on IPv4 only" sh -c "
     grep -qx 'ipv6off 1 1' '$B' && grep -qx 'ipv6addrs 0' '$B' && grep -qx 'sshd6 0' '$B'"
 # Wi-Fi: the service ran (an image from before 2026-12-04 has none: a skip);
