@@ -75,6 +75,8 @@ die() { echo "update-box: $*" >&2; exit 1; }
 # a box with it).
 [ -n "${UPDATE_BOX_SSH:-}" ] || [ -f "$OUT/ssh/totalreplay_ed25519" ] ||
     die "no out/ssh/totalreplay_ed25519 (the box's key; made by ./build.sh)"
+# A key with a passphrase must be in ssh-agent (env/box-key says how).
+[ -n "${UPDATE_BOX_SSH:-}" ] || BOX_KEY=$OUT/ssh/totalreplay_ed25519 "$PROJECT/env/box-key" || exit 1
 # Fail in seconds, not minutes, if the box is off or stops answering.
 box() {
     if [ -n "${UPDATE_BOX_SSH:-}" ]; then "$UPDATE_BOX_SSH" "$host" "$@"; return; fi

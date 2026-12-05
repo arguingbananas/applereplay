@@ -19,9 +19,11 @@ those projects; if you aren't sure, report it here.
 applereplay builds a games console for a home network. It is not hardened for
 a hostile network or for people you don't trust near the box.
 
-- **SSH** accepts keys only, never passwords, never root. `build.sh` makes a
-  key for each builder in `out/ssh/`. User `apple` has passwordless sudo, so
-  that key is as good as root: keep `out/` private.
+- **SSH** accepts keys only, never passwords, never root, over IPv4 only.
+  `build.sh` makes a key for each builder in `out/ssh/`. User `apple` has
+  passwordless sudo, so that key is as good as root: keep `out/` private, and
+  give the key a passphrase (the README says how), so that a copy of it in a
+  backup or snapshot can't be used.
 - **Don't share a built image.** It contains the box's private SSH host keys
   and accepts your key.
 - **Firewall:** the box answers SSH, mDNS (its name, `applereplay.local`) and

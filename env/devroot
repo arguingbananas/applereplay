@@ -84,6 +84,7 @@ install)
     bin=$BUILD/linapple
     [ -x "$bin" ] || die "nothing built yet, run env/devroot build"
     key=$OUT/ssh/totalreplay_ed25519
+    BOX_KEY=$key "$ENV/box-key" || exit 1
     # Fail in seconds, not minutes, if the box is off or stops answering.
     # Unquoted where used: it's several options.
     opts="-o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3"

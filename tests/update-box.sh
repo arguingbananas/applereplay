@@ -464,3 +464,27 @@ if [ "${TEST_BOX:-}" = 1 ]; then
         '$U' status '$BOX_HOST' > '$SCRATCH/status.txt' 2>&1 && grep -qE '^linapple: (up to date|OUT OF DATE)' '$SCRATCH/status.txt' ||
         { cat '$SCRATCH/status.txt'; exit 1; }"
 fi
+
+# env/box-key, on throwaway keys and a private ssh-agent: a key without a
+# passphrase passes; one with a passphrase fails with the ssh-add line until
+# the agent holds it, then passes.
+box_key_cases() {
+    command -v ssh-agent > /dev/null || { echo "no ssh-agent"; return 1; }
+    K=$SCRATCH/box-key
+    rm -rf "${SCRATCH:?}/box-key" && mkdir -p "$K"
+    ssh-keygen -q -t ed25519 -N '' -C test -f "$K/plain" &&
+        ssh-keygen -q -t ed25519 -N 'correct horse' -C test -f "$K/locked" || return 1
+    BOX_KEY=$K/plain SSH_AUTH_SOCK=/nonexistent "$PROJECT/env/box-key" || { echo "a key without a passphrase failed"; return 1; }
+    if BOX_KEY=$K/locked SSH_AUTH_SOCK=/nonexistent "$PROJECT/env/box-key" 2> "$K/err"; then
+        echo "a locked key passed with no agent"; return 1
+    fi
+    grep -q "ssh-add -t 12h $K/locked" "$K/err" || { cat "$K/err"; return 1; }
+    printf '#!/bin/sh\necho "correct horse"\n' > "$K/askpass" && chmod +x "$K/askpass"
+    eval "$(ssh-agent -s -a "$K/agent.sock")" > /dev/null || return 1
+    rc=0
+    SSH_ASKPASS=$K/askpass SSH_ASKPASS_REQUIRE=force ssh-add "$K/locked" < /dev/null > /dev/null 2>&1 || rc=$?
+    [ $rc = 0 ] && BOX_KEY=$K/locked "$PROJECT/env/box-key" || { echo "the locked key in the agent failed (ssh-add $rc)"; rc=1; }
+    ssh-agent -k > /dev/null 2>&1
+    return $rc
+}
+check "env/box-key passes a key without a passphrase, and a locked one only once ssh-agent holds it" box_key_cases
