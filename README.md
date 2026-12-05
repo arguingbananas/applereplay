@@ -220,7 +220,9 @@ address, then Total Replay, about a minute after power-on.
 - **Joystick:** with a game controller plugged in when the emulator starts,
   its left stick is the Apple II's joystick and its first two buttons (A and
   B on an Xbox pad) are the Apple II's two. The d-pad works as a stick pushed
-  all the way, which suits many games better. With no controller, the
+  all the way, which suits many games better (up, down and right are
+  confirmed at the TV; left is not yet, since the only pad tried has a dead
+  left contact). With no controller, the
   numeric keypad is the joystick: 1-9 for directions, 0 and `.` for the
   buttons. If you plug a controller in later, press F12 to restart the
   emulator.
