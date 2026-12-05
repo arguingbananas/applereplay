@@ -126,20 +126,6 @@ systemctl mask plymouth-quit.service plymouth-quit-wait.service
 # (overlay/etc/triggerhappy, and a drop-in so it watches only the receiver).
 systemctl enable triggerhappy.service
 
-echo "== DHCP"
-# A box booted without its Ethernet cable waited dhclient's default 60 s for
-# an address that can't come, and the splash and the kiosk waited with it.
-# 15 s is plenty for a router on the same network; after that dhclient keeps
-# trying in the background, 10 s after each round instead of its default 5
-# minutes. That matters for Wi-Fi too: its dhclient starts while
-# wpa_supplicant is still associating (seen: 9 s), can run out its 15 s just
-# before the network is there, and then joins at the next round (with 30 s
-# that took until 74 s after boot), and a cable plugged in later gets an
-# address within seconds.
-sed -i -e 's/^#timeout 60;$/timeout 15;/' -e 's/^#retry 60;$/retry 10;/' /etc/dhcp/dhclient.conf
-grep -qx 'timeout 15;' /etc/dhcp/dhclient.conf
-grep -qx 'retry 10;' /etc/dhcp/dhclient.conf
-
 echo "== Wi-Fi"
 # The built-in AirPort card (BCM4321) needs Broadcom's firmware for b43, which
 # can't be redistributed: Debian's firmware-b43-installer downloads it now

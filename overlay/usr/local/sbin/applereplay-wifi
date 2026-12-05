@@ -31,8 +31,10 @@ say() { echo "applereplay-wifi: $*" >&2; }
 # Windows line end dropped, # lines and blank lines ignored) as a
 # wpa_supplicant config, the name as hex and the key hashed, on stdout.
 parse() {
-    ssid=$(tr -d '\r' < "$1" | sed -n 's/^ssid=//p' | head -1)
-    pass=$(tr -d '\r' < "$1" | sed -n 's/^password=//p' | head -1)
+    # A byte-order mark (Notepad's "UTF-8 with BOM") would hide the first line.
+    bom=$(printf '\357\273\277')
+    ssid=$(tr -d '\r' < "$1" | sed "1s/^$bom//" | sed -n 's/^ssid=//p' | head -1)
+    pass=$(tr -d '\r' < "$1" | sed "1s/^$bom//" | sed -n 's/^password=//p' | head -1)
     [ -n "$ssid" ] || { say "no ssid= line in $1"; return 1; }
     [ ${#ssid} -le 32 ] || { say "the network name is longer than 32 characters"; return 1; }
     hex=$(printf '%s' "$ssid" | od -An -tx1 | tr -d ' \n')

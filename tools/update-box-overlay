@@ -46,16 +46,34 @@ act() {  # act PLANFILE
     if grep -q '^udev ' "$plan"; then udevadm control --reload; fi
     if grep -q '^journald ' "$plan"; then systemctl restart systemd-journald; fi
     if grep -q '^triggerhappy ' "$plan"; then systemctl restart triggerhappy; fi
-    # enable:NAME, a service the overlay adds: enabled and started (and on a
-    # rollback that removed its file, nothing to do).
+    # enable:NAME, a service the overlay adds: enabled (and started, see
+    # below); on a rollback that removed its file, disabled and stopped.
+    later=
     for s in $(sed -n 's/^enable:\([^ ]*\) .*/\1/p' "$plan" | sort -u); do
         if [ -f "/etc/systemd/system/$s.service" ]; then
             systemctl enable -q "$s"
-            systemctl is-active -q "$s" || systemctl start "$s"
+            systemctl is-active -q "$s" || later="$later start:$s"
+        else
+            systemctl disable -q "$s" 2>/dev/null || true
+            later="$later stop:$s"
         fi
     done
     for s in $(sed -n 's/^service:\([^ ]*\) .*/\1/p' "$plan" | sort -u); do
-        if systemctl is-active -q "$s"; then systemctl restart "$s"; fi
+        case " $later " in *":$s "*) continue ;; esac   # started or stopped already
+        [ -f "/etc/systemd/system/$s.service" ] || [ -f "/usr/lib/systemd/system/$s.service" ] ||
+            [ -f "/lib/systemd/system/$s.service" ] || continue   # its file was removed
+        systemctl is-active -q "$s" || continue
+        later="$later restart:$s"
+    done
+    # Starting, stopping or restarting a service now could cut the SSH session
+    # this runs in (applereplay-wifi on a box reached over Wi-Fi), so only
+    # those that can't are done here; the rest are handed back to update-box as
+    # LATER lines, to run detached once everything else is done.
+    for a in $later; do
+        case ${a#*:} in
+        applereplay-wifi) echo "LATER ${a%%:*} ${a#*:}" ;;
+        *) systemctl "${a%%:*}" "${a#*:}" ;;
+        esac
     done
     # Guarded: undone by a timer in 120 s unless update-box confirms that a
     # new SSH login still works (a bad firewall or sshd setting locks us out).

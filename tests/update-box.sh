@@ -336,6 +336,99 @@ LINAPPLE_REF=old'
 }
 check "a rollback's release-merge puts back only its own lines (here linapple's)" release_merge_only_own
 
+# tools/update-box wifi against a third fake box, typed at a real terminal
+# (script(1) gives it one): the name and password go to the box exactly as
+# typed, spaces at either end included; the restart that follows is scheduled
+# detached (it may cut the SSH session on a box reached over Wi-Fi); and a
+# wifi.txt on the boot partition is pointed out before anything is set.
+cat > "$KS/fake-ssh3" <<'FAKE'
+#!/bin/sh
+shift   # the host
+S=$FAKE_BOX
+case "$*" in
+*'applereplay-wifi status'*)
+    echo "network from: ssh"
+    echo "wifi.txt on the boot partition: ${FAKE_WIFITXT:-no}" ;;
+*'applereplay-wifi set'*) cat > "$S/set-input" ;;
+*'applereplay-wifi unset'*) : > "$S/unset" ;;
+*'systemd-run'*) echo "$*" >> "$S/later" ;;
+*'systemctl restart applereplay-wifi'*) echo "restarted in the session: $*" >> "$S/later" ;;
+*) : ;;
+esac
+FAKE
+chmod +x "$KS/fake-ssh3"
+kfake3() {  # kfake3 ARGS: update-box against the third fake box
+    rm -rf "${KS:?}/box3" && mkdir -p "$KS/box3"
+    FAKE_BOX=$KS/box3 UPDATE_BOX_SSH=$KS/fake-ssh3 UPDATE_BOX_POLL=0.05 UPDATE_BOX_SETTLE=0 "$U" "$@"
+}
+wifi_set_as_typed() {
+    command -v script > /dev/null || { echo "no script(1) here (util-linux)"; return 1; }
+    rm -rf "${KS:?}/box3" && mkdir -p "$KS/box3"
+    printf ' My Net \n pa ss  word \n' | FAKE_BOX=$KS/box3 UPDATE_BOX_SSH=$KS/fake-ssh3 UPDATE_BOX_POLL=0.05 \
+        UPDATE_BOX_SETTLE=0 script -qec "'$U' wifi fake-box" /dev/null > "$KS/out.txt" 2>&1
+    want=$(printf 'ssid= My Net \npassword= pa ss  word ')
+    [ "$(cat "$KS/box3/set-input" 2>/dev/null)" = "$want" ] ||
+        { echo "the box got:"; cat -A "$KS/box3/set-input" 2>/dev/null; tail -5 "$KS/out.txt"; return 1; }
+    grep -q 'systemd-run .*systemctl restart applereplay-wifi' "$KS/box3/later" &&
+        ! grep -q 'restarted in the session' "$KS/box3/later" ||
+        { echo "the restart wasn't detached:"; cat "$KS/box3/later" 2>/dev/null; return 1; }
+}
+wifi_txt_is_pointed_out() {
+    FAKE_WIFITXT='yes (it wins over SSH)' kfake3 wifi --off fake-box > "$KS/out.txt" 2>&1 || { cat "$KS/out.txt"; return 1; }
+    grep -q 'has a wifi.txt on its boot partition, which wins' "$KS/out.txt" && [ -e "$KS/box3/unset" ] &&
+        grep -q 'systemd-run .*restart applereplay-wifi' "$KS/box3/later" || { cat "$KS/out.txt"; return 1; }
+    kfake3 wifi --off fake-box > "$KS/out.txt" 2>&1 && ! grep -q 'wins' "$KS/out.txt" ||
+        { echo "warned with no wifi.txt:"; cat "$KS/out.txt"; return 1; }
+}
+check "update-box wifi sends the name and password exactly as typed (spaces kept) and restarts Wi-Fi detached" wifi_set_as_typed
+check "update-box wifi points out a wifi.txt on the boot partition, which wins over it" wifi_txt_is_pointed_out
+
+# update-box-overlay's actions on a rollback, in the same kind of sandbox as
+# the guard below, with a systemctl that logs what it's asked: rolling back
+# the update that added applereplay-wifi.service (its file deleted again)
+# disables it and asks for a stop, instead of restarting a unit that no
+# longer exists (which aborted the rollback); a rollback that brings back an
+# older version of it asks for a restart. Neither is done in the session.
+overlay_rollback_wifi() {  # overlay_rollback_wifi absent|older
+    G=$KS/rb
+    rm -rf "${KS:?}/rb" && mkdir -p "$G/etc/systemd/system" "$G/lib/previous-overlay/etc/systemd/system" "$G/bin"
+    printf '#!/bin/sh\necho "systemctl $*" >> /usr/local/lib/totalreplay/calls\ncase "$1" in is-active) exit 0 ;; esac\n' > "$G/bin/systemctl"
+    printf '#!/bin/sh\nexit 0\n' > "$G/bin/nft"; printf '#!/bin/sh\nexit 0\n' > "$G/bin/udevadm"
+    chmod +x "$G/bin/"*
+    echo /etc/systemd/system/applereplay-wifi.service > "$G/lib/previous-overlay/kept"
+    if [ "$1" = absent ]; then
+        echo /etc/systemd/system/applereplay-wifi.service > "$G/lib/previous-overlay/absent"
+        echo new > "$G/etc/systemd/system/applereplay-wifi.service"
+    else
+        echo old > "$G/lib/previous-overlay/etc/systemd/system/applereplay-wifi.service"
+        echo new > "$G/etc/systemd/system/applereplay-wifi.service"
+    fi
+    printf 'daemon-reload /etc/systemd/system/applereplay-wifi.service\nenable:applereplay-wifi /etc/systemd/system/applereplay-wifi.service\nservice:applereplay-wifi /etc/systemd/system/applereplay-wifi.service\n' > "$G/lib/previous-overlay/plan"
+    bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/sbin /sbin \
+        --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
+        --bind "$G/etc" /etc --tmpfs /usr/local --bind "$G/lib" /usr/local/lib/totalreplay \
+        --ro-bind "$G/bin" /fakebin --ro-bind "$PROJECT/tools/update-box-overlay" /t/update-box-overlay \
+        --setenv PATH /fakebin:/usr/bin:/usr/sbin /bin/sh /t/update-box-overlay rollback > "$G/out" 2>&1
+}
+overlay_rollback_cases() {
+    overlay_rollback_wifi absent || { echo "rollback (unit removed) failed:"; cat "$KS/rb/out"; return 1; }
+    grep -qx 'rolled back' "$KS/rb/out" && grep -qx 'LATER stop applereplay-wifi' "$KS/rb/out" &&
+        grep -q 'systemctl disable -q applereplay-wifi' "$KS/rb/lib/calls" &&
+        ! grep -qE 'systemctl (restart|start|stop) applereplay-wifi' "$KS/rb/lib/calls" &&
+        [ ! -e "$KS/rb/etc/systemd/system/applereplay-wifi.service" ] ||
+        { echo "unit removed:"; cat "$KS/rb/out" "$KS/rb/lib/calls"; return 1; }
+    overlay_rollback_wifi older || { echo "rollback (older unit) failed:"; cat "$KS/rb/out"; return 1; }
+    grep -qx 'LATER restart applereplay-wifi' "$KS/rb/out" && [ "$(grep -c '^LATER' "$KS/rb/out")" = 1 ] &&
+        ! grep -qE 'systemctl (restart|start|stop) applereplay-wifi' "$KS/rb/lib/calls" &&
+        [ "$(cat "$KS/rb/etc/systemd/system/applereplay-wifi.service")" = old ] ||
+        { echo "older unit:"; cat "$KS/rb/out" "$KS/rb/lib/calls"; return 1; }
+}
+if command -v bwrap > /dev/null && bwrap --unshare-all --ro-bind / / true 2> /dev/null; then
+    check "an overlay rollback stops a service it removes, restarts one it changes, once, and never in the SSH session" overlay_rollback_cases
+else
+    echo "  skip  the overlay rollback's service actions (needs bwrap with user namespaces)"
+fi
+
 # update-box-overlay's guard against SSH lock-out, run in a sandbox whose /etc
 # and previous-overlay are scratch directories (and whose network is its own,
 # so its nft and systemctl reach nothing): every SSH or firewall file the

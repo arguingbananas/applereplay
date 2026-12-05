@@ -202,6 +202,36 @@ wait_running() {
     die "${2:+$2, but }linapple didn't come back within $limit s; check: journalctl -t linapple -b"
 }
 
+# run_later TEXT: the "LATER ACTION SERVICE" lines update-box-overlay printed:
+# services it didn't start, stop or restart itself because that could cut the
+# SSH session it ran in (applereplay-wifi on a box reached over Wi-Fi). Each
+# runs detached on the box, a moment after this connection lets go; then wait
+# for the box to answer again (from Wi-Fi coming back, up to 2 minutes).
+run_later() {
+    jobs=$(echo "$1" | sed -n 's/^LATER \(start\|stop\|restart\) \([a-z0-9-]*\)$/\1 \2/p')
+    [ -n "$jobs" ] || return 0
+    echo "$jobs" | while read -r a s; do
+        box "sudo systemd-run --quiet --on-active=2 systemctl $a $s" ||
+            echo "update-box: couldn't schedule: systemctl $a $s" >&2
+        echo "  $s: $a in a moment (detached: it may cut this connection)"
+    done
+    sleep "${UPDATE_BOX_SETTLE:-6}"
+    deadline=$(($(date +%s) + ${UPDATE_BOX_REBOOT_WAIT:-120}))
+    until box true 2>/dev/null; do
+        [ "$(date +%s)" -lt "$deadline" ] || die "$host stopped answering after: $(echo "$jobs" | tr '\n' ';') (Wi-Fi reconnecting? try again shortly, or over Ethernet)"
+        sleep "${UPDATE_BOX_POLL:-3}"
+    done
+    # The box can answer before the job has even run (or over the other
+    # network): wait until each service has settled (not activating or
+    # deactivating), so the next command doesn't catch it halfway.
+    for s in $(echo "$jobs" | awk '{ print $2 }' | sort -u); do
+        until box "state=\$(systemctl is-active $s); [ \"\$state\" != activating ] && [ \"\$state\" != deactivating ]" 2>/dev/null; do
+            [ "$(date +%s)" -lt "$deadline" ] || die "$s on $host hasn't settled after: $(echo "$jobs" | tr '\n' ';')"
+            sleep "${UPDATE_BOX_POLL:-3}"
+        done
+    done
+}
+
 # The box's Debian packages. The kernel packages are held: the box boots the
 # kernel built into mach_kernel, so an upgraded kernel package would not run,
 # and an update within the same ABI would replace the running kernel's
@@ -323,7 +353,9 @@ overlay() {
         P=/usr/local/lib/totalreplay/previous-overlay
         upload_kernel_tool
         box "if [ -f $P/etc/applereplay-release ]; then sudo $K release-merge $P/etc/applereplay-release '^OVERLAY_UPDATED='; fi"
-        box "sudo $O rollback"
+        out=$(box "sudo $O rollback" 2>&1) || { echo "$out" >&2; die "the rollback failed on the box"; }
+        echo "$out" | grep -v '^LATER ' | sed 's/^/  /' || true
+        run_later "$out"
         box 'pgrep -x linapple-sdl2 >/dev/null' || wait_running
         return 0
     fi
@@ -384,7 +416,7 @@ EOF
     tar -C "$W" -cf - files install removed plan manifest stamp | box 'tar -x -C /tmp/update-box-overlay.d'
     out=$(box "sudo $O apply /tmp/update-box-overlay.d; rc=\$?; rm -rf /tmp/update-box-overlay.d; exit \$rc" 2>&1) ||
         { echo "$out" >&2; die "applying failed on the box (what was installed is kept for: tools/update-box overlay --rollback)"; }
-    echo "$out" | grep -v '^GUARDED$' | sed 's/^/  /' || true
+    echo "$out" | grep -v -e '^GUARDED$' -e '^LATER ' | sed 's/^/  /' || true
     if echo "$out" | grep -qx GUARDED; then
         # New firewall or SSH settings: a new login must still work, or the
         # box's timer puts the old ones back within 2 minutes.
@@ -402,6 +434,7 @@ EOF
         fi
     fi
     if grep -q '^kiosk ' "$W/plan"; then wait_running; fi
+    run_later "$out"
     echo "Updated $n overlay files on $host ($r deleted). Undo with: tools/update-box overlay --rollback"
 }
 
@@ -627,17 +660,27 @@ wifi() {
         box "sudo $W status"
         return 0
     fi
+    # A wifi.txt on the boot partition wins over what is set here: say so first.
+    if box "sudo $W status" 2>/dev/null | grep -q '^wifi.txt on the boot partition: yes'; then
+        echo "Note: $host has a wifi.txt on its boot partition, which wins over a network set here."
+        echo "      To use this one, delete wifi.txt from the stick's BOOT partition."
+    fi
     if [ -n "$wifi_off" ]; then
-        box "sudo $W unset && sudo systemctl restart applereplay-wifi"
+        box "sudo $W unset" || die "couldn't forget the network on $host"
+        run_later "LATER restart applereplay-wifi"
         box "sudo $W status"
         return 0
     fi
     [ -t 0 ] || die "wifi asks for the network's name and password: run it in a terminal"
+    # Exactly as typed: IFS= keeps spaces at either end (they count in a name
+    # and in a password), and echo comes back on however this ends.
+    trap 'stty echo 2>/dev/null' EXIT
+    trap 'stty echo 2>/dev/null; echo; exit 130' INT TERM
     printf "Wi-Fi network name (SSID): "
-    read -r ssid
+    IFS= read -r ssid
     printf "Password (empty for an open network; not shown): "
     stty -echo
-    read -r pass || true
+    IFS= read -r pass || true
     stty echo
     echo
     # On stdin, so the password is never on a command line (ps); the box keeps
@@ -646,7 +689,12 @@ wifi() {
         die "the box didn't accept that network (see above)"
     pass=
     echo "Saved on $host (hashed); joining it..."
-    box "sudo systemctl restart applereplay-wifi"
+    run_later "LATER restart applereplay-wifi"
+    # Associating and DHCP take a few seconds after the restart.
+    i=0
+    until box "ip -4 -br addr show wlan0 2>/dev/null | grep -q '[0-9]/'" || [ $i -ge 15 ]; do
+        sleep 3; i=$((i + 1))
+    done
     box "sudo $W status"
 }
 

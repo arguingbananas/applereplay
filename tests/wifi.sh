@@ -70,3 +70,24 @@ splash_case() {
     [ -z "$(splash_ipv4 'fdb5::1 fe80::1')" ] || { echo "picked the wrong address"; return 1; }
 }
 check "the boot splash shows the first IPv4 address, skipping IPv6 ones listed before it" splash_case
+
+# A wifi.txt saved as "UTF-8 with BOM" (a Notepad option) gives the same key.
+check "a wifi.txt with a byte-order mark (Notepad's UTF-8 with BOM) still reads" sh -c "
+    printf '\357\273\277ssid=IEEE\r\npassword=password\r\n' > '$T/bom.txt'
+    '$WIFI' parse '$T/bom.txt' | grep -qx '	psk=$IEEE_PSK'"
+
+# The splash waits 10 s for an address, or 30 when a Wi-Fi network is set
+# (from wifi.txt, in /run, or over SSH).
+splash_wait() {
+    rm -rf "${T:?}/sw" && mkdir -p "$T/sw/run"
+    SPLASH=$PROJECT/overlay/usr/local/sbin/applereplay-splash-end
+    n=$(WIFI_RUN=$T/sw/run WIFI_SSHCONF=$T/sw/ssh.conf sh "$SPLASH" --wait-limit)
+    [ "$n" = 10 ] || { echo "no Wi-Fi: $n"; return 1; }
+    : > "$T/sw/ssh.conf"
+    n=$(WIFI_RUN=$T/sw/run WIFI_SSHCONF=$T/sw/ssh.conf sh "$SPLASH" --wait-limit)
+    [ "$n" = 30 ] || { echo "set over SSH: $n"; return 1; }
+    rm "$T/sw/ssh.conf"; : > "$T/sw/run/wpa_supplicant.conf"
+    n=$(WIFI_RUN=$T/sw/run WIFI_SSHCONF=$T/sw/ssh.conf sh "$SPLASH" --wait-limit)
+    [ "$n" = 30 ] || { echo "from wifi.txt (in /run): $n"; return 1; }
+}
+check "the boot splash waits 10 s for an address, 30 when a Wi-Fi network is set" splash_wait
