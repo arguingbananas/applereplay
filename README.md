@@ -236,8 +236,12 @@ address, then Total Replay, about a minute after power-on.
   `wifi.txt`, when present, wins; `tools/update-box wifi --check` says which
   is in use and how the connection is. With both connected, Ethernet stays
   the box's main route, and pulling its cable falls back to Wi-Fi (plugging
-  it back in returns to Ethernet, no reboot needed). The password in `wifi.txt` sits on the stick as plain
-  text: delete the file to rely on the hashed one alone. Wi-Fi needs
+  it back in returns to Ethernet, no reboot needed). The password in
+  `wifi.txt` sits on the stick as plain text: delete the file to rely on the
+  hashed one alone. Use a network with a password (WPA2 or WPA3), not an
+  open one, which anyone nearby can imitate. Until you set a network the
+  radio stays off; if Ethernet reaches the box, it is the safer choice
+  (see SECURITY.md). Wi-Fi needs
   Broadcom's firmware, which the build downloads (Debian's
   `firmware-b43-installer`, checked against a known checksum); if that
   download fails, the build carries on without Wi-Fi and says so.

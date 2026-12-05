@@ -36,6 +36,15 @@ a hostile network or for people you don't trust near the box.
   network).
 - **Wi-Fi changes nothing else:** the firewall applies to every interface, so
   the box answers the same few things on Wi-Fi as on Ethernet.
+- **What Wi-Fi does add is the radio.** It stays off until a network is set.
+  Once on, every frame in range goes through Broadcom's closed firmware for
+  this 2007 card (from 2010; nobody will fix it) before Linux sees it, and
+  through wpa_supplicant, which Debian keeps patched. Prefer Ethernet where
+  it reaches the box. Use a network with a password (WPA2 or WPA3): an open
+  network can be imitated by anyone nearby, who then shares a network with
+  the box (SSH still needs the key). Someone in range can also knock the box
+  off Wi-Fi (the card has no protected management frames), which stops the
+  connection but reveals nothing.
 - **Updates don't install themselves.** The image is a snapshot of Debian 12
   from the day you built it. To pick up Debian's security fixes, rebuild and
   rewrite the stick, or update the running box over SSH without losing its
