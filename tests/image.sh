@@ -143,9 +143,10 @@ check "apt's background timers are masked" sh -c '
     [ "$(readlink etc/systemd/system/apt-daily.timer)" = /dev/null ] &&
     [ "$(readlink etc/systemd/system/apt-daily-upgrade.timer)" = /dev/null ]'
 # A rename (applereplay-2.local) came with an IPv6 address change at boot.
-check "avahi leaves IPv6 alone (no socket, no IPv6 addresses announced)" sh -c '
+check "avahi leaves IPv6 alone (no socket, no IPv6 addresses announced) and does local mDNS only (no wide-area)" sh -c '
     grep -qx "use-ipv6=no" etc/avahi/avahi-daemon.conf &&
-    grep -qx "publish-aaaa-on-ipv4=no" etc/avahi/avahi-daemon.conf'
+    grep -qx "publish-aaaa-on-ipv4=no" etc/avahi/avahi-daemon.conf &&
+    grep -qx "enable-wide-area=no" etc/avahi/avahi-daemon.conf'
 check "SSH takes keys only, never root" sh -c '
     grep -qx "PasswordAuthentication no" etc/ssh/sshd_config.d/*.conf &&
     grep -qx "PermitRootLogin no" etc/ssh/sshd_config.d/*.conf'
