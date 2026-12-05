@@ -1086,7 +1086,7 @@ Package: libheif1
 Status: install ok installed
 Architecture: i386
 Source: libheif
-Version: 1.15.1-1+deb12u2
+Version: 1.15.1-1+deb12u3
 
 Package: libhogweed6
 Status: install ok installed
