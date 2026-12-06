@@ -114,6 +114,42 @@ check "the Apple Remote is watched by triggerhappy, as apple, and no other input
 check "the framebuffer is write-combining" grep -q '^mtrr [1-9]' "$B"
 check "linapple is running with X's shadow framebuffer off" sh -c "
     grep -qx 'linapple 1' '$B' && grep -q '^xshadow [1-9]' '$B'"
+# X's own state, read through libX11 (the image has no xset): no screen blanking
+# or display power saving (30-no-blanking.conf), and Caps Lock on, as xsession
+# leaves it (a Caps Lock pressed on the keyboard since then fails this). The
+# config file leaves DPMS switched on (fbdev supports it) with its three timers
+# at 0, which never powers the display down; xset -dpms used to switch it off.
+box 'python3 -I -' > "$SCRATCH/xstate.txt" 2>&1 <<'EOF'
+import ctypes as C
+x = C.CDLL("libX11.so.6")
+xe = C.CDLL("libXext.so.6")
+x.XOpenDisplay.restype = C.c_void_p
+x.XOpenDisplay.argtypes = [C.c_char_p]
+x.XInternAtom.restype = C.c_ulong
+x.XInternAtom.argtypes = [C.c_void_p, C.c_char_p, C.c_int]
+d = x.XOpenDisplay(b":0")
+if not d:
+    raise SystemExit("can't open display :0")
+t, i, p, a = (C.c_int() for _ in range(4))
+x.XGetScreenSaver(C.c_void_p(d), C.byref(t), C.byref(i), C.byref(p), C.byref(a))
+dpms = "none"
+if xe.DPMSCapable(C.c_void_p(d)):
+    lvl, on = C.c_ushort(), C.c_ubyte()
+    xe.DPMSInfo(C.c_void_p(d), C.byref(lvl), C.byref(on))
+    dpms = "off"
+    if on.value:
+        sb, su, of = C.c_ushort(), C.c_ushort(), C.c_ushort()
+        xe.DPMSGetTimeouts(C.c_void_p(d), C.byref(sb), C.byref(su), C.byref(of))
+        dpms = f"on:{sb.value}/{su.value}/{of.value}"
+ndx, st = C.c_int(), C.c_int()
+caps = x.XInternAtom(d, b"Caps Lock", 0)
+if not x.XkbGetNamedIndicator(C.c_void_p(d), C.c_ulong(caps), C.byref(ndx), C.byref(st), None, None):
+    raise SystemExit("no Caps Lock indicator")
+print(f"screensaver={t.value} dpms={dpms} capslock={'on' if st.value else 'off'}")
+EOF
+check "X never blanks the screen or powers it down ($(cat "$SCRATCH/xstate.txt"))" \
+    grep -qE '^screensaver=0 dpms=(off|none|on:0/0/0) ' "$SCRATCH/xstate.txt"
+check "X's Caps Lock is on, as the kiosk starts it" grep -q ' capslock=on$' "$SCRATCH/xstate.txt"
 # The repo's screen-factor says what this screen should get; the box's own copy
 # must agree, and linapple's window must be that size.
 fbsize=$(sed -n 's/^fbsize //p' "$B")

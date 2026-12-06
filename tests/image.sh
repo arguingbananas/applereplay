@@ -55,6 +55,11 @@ check "it has the SHA-256 of the image's linapple-sdl2 and linapple-sdl1" sh -c 
 check "X uses fbdev with no shadow framebuffer, and no nouveau config" sh -c '
     grep -q "Option \"ShadowFB\" \"false\"" etc/X11/xorg.conf.d/20-fbdev.conf &&
     ! [ -e etc/X11/xorg.conf.d/20-nouveau.conf ]'
+check "X never blanks the screen or powers it down (30-no-blanking.conf), and nothing calls xset" sh -c '
+    for o in BlankTime StandbyTime SuspendTime OffTime; do
+        grep -q "Option \"$o\" \"0\"" etc/X11/xorg.conf.d/30-no-blanking.conf || { echo "no $o 0"; exit 1; }
+    done
+    ! grep -n "^[^#]*\bxset\b" usr/local/lib/totalreplay/xsession usr/local/bin/totalreplay-kiosk'
 check "linapple is windowed, at 1.75x unless the session finds a better fit for the screen" sh -c '
     [ -x usr/local/lib/totalreplay/screen-factor ] &&
     grep -q "^factor=.*/usr/local/lib/totalreplay/screen-factor" usr/local/lib/totalreplay/xsession &&
@@ -66,7 +71,7 @@ check "the keypad is the joystick by default, and the session hands it to a cont
     grep -q "s/^Joystick 0 = .\*/Joystick 0 = 1/" usr/local/lib/totalreplay/xsession'
 check "Caps Lock is on at startup (the session turns X's on; the Apple follows it)" sh -c '
     grep -qx "Caps Lock Mode = 0" etc/totalreplay/linapple.conf &&
-    grep -q "^    xdotool key Caps_Lock" usr/local/lib/totalreplay/xsession &&
+    grep -q "^xdotool key Caps_Lock" usr/local/lib/totalreplay/xsession &&
     grep -q "^Package: xdotool\$" var/lib/dpkg/status'
 check "HDMI (card 0 device 3) is the default sound output" \
     grep -qx 'defaults.pcm.device 3' etc/asound.conf
@@ -204,6 +209,20 @@ check "no compiler or build tool in the image; binutils and linux-libc-dev kept"
     for p in binutils linux-libc-dev; do
         awk -v p="$p" "/^Package: /{n=\$2} /^Status: install ok installed/{if(n==p)f=1} END{exit !f}" "$1" || { echo "$p is missing"; exit 1; }
     done; exit 0' sh "$R/var/lib/dpkg/status"
+# The purge's --autoremove also takes out whatever depends on what it purges:
+# x11-xserver-utils (xset) went with cpp once, unnoticed until the TV showed it.
+# So every package build.sh asks for must still be installed, except the ones
+# hooks/remove-build-tools.sh purges on purpose.
+check "every package build.sh installs is still in the image, except the build tools purged" sh -c '
+    want=$(sed -n "/^PACKAGES=\"/,/^\"/p" "$1/build.sh" | sed "1d;\$d")
+    purged=$(sed -n "/apt-get purge/,/apt-get clean/p" "$1/hooks/remove-build-tools.sh" |
+        tr " \\\\" "\n\n" | grep -E "^[a-z0-9][a-z0-9.+-]+\$" | grep -vxE "apt-get|purge|clean")
+    [ -n "$want" ] && [ -n "$purged" ] || { echo "could not read the two package lists"; exit 1; }
+    for p in $want; do
+        echo "$purged" | grep -qx "$p" && continue
+        awk -v p="$p" "/^Package: /{n=\$2} /^Status: install ok installed/{if(n==p)f=1} END{exit !f}" "$2" ||
+            { echo "$p is missing"; exit 1; }
+    done' sh "$PROJECT" "$R/var/lib/dpkg/status"
 check "out/rootfs-dev.tar is this build's system with the build tools (same linapple, has g++)" sh -c '
     [ -f "$1/out/rootfs-dev.tar" ] || { echo "no out/rootfs-dev.tar: run ./build.sh"; exit 1; }
     tar -tf "$1/out/rootfs-dev.tar" ./usr/bin/g++-12 > /dev/null 2>&1 || { echo "no g++ in it"; exit 1; }
