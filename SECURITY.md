@@ -10,9 +10,21 @@ built from. This is a hobby project with no promised response time, but
 reports are read and answered.
 
 What belongs here: the build scripts, the files in `overlay/`, the services,
-the firewall rules and the linapple patches in `patches/`. Problems in
+the firewall rules and any linapple patches in `patches/`. Problems in
 linapple itself, Total Replay, atv-linux-loader or Debian are best reported to
 those projects; if you aren't sure, report it here.
+
+## Supported versions
+
+| Version | Security fixes |
+| --- | --- |
+| `main` and the latest release | yes |
+| older releases | no: update to the latest |
+
+A fix in this project's own files comes as a commit on `main` and, when it
+matters, a new release. Debian's security fixes need no release: a running box
+gets them with `tools/update-box packages` (the kernel's with a rebuild and
+`tools/update-box kernel`), and a new build gets them from Debian directly.
 
 ## What the box is, and isn't
 
