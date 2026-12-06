@@ -45,6 +45,12 @@ edit(f"{t}/old.hdv", box, f"{t}/box.hdv")
 edit(f"{t}/old.hdv", lambda img: img.write(m.PREFS, img.read(m.PREFS).replace(b"CHEAT=0", b"CHEAT=\xb1", 1)),
      f"{t}/box-hi.hdv")
 edit(f"{t}/old.hdv", lambda img: flip(img, OTHER), f"{t}/new.hdv")
+# A box that never touched cheat mode (only PREFS.CONF's bookkeeping changed),
+# and a "new release" with cheat mode on: a box's own saved disk put back.
+edit(f"{t}/old.hdv", lambda img: img.write(m.PREFS, img.read(m.PREFS).replace(b"Do not edit", b"Do nOt edit", 1)),
+     f"{t}/box-plain.hdv")
+edit(f"{t}/old.hdv", lambda img: img.write(m.PREFS, img.read(m.PREFS).replace(b"CHEAT=0", b"CHEAT=\xb1", 1)),
+     f"{t}/saved.hdv")
 # Upstream changed the saved game's file too (another byte of it).
 edit(f"{t}/old.hdv", lambda img: (flip(img, OTHER), flip(img, SAVE, 1)), f"{t}/new-conflict.hdv")
 EOF
@@ -65,6 +71,10 @@ check "the result has the box's save, the new release's own change, and cheat mo
 check "cheat mode written by Total Replay's menu (high-bit \"1\", 0xB1) carries as itself" sh -c "
     [ $rc -eq 0 ] && grep -q '^carried /TOTAL.REPLAY/PREFS.CONF: CHEAT=1' '$T/carry-hi.txt' &&
     '$P' '$T/out-hi.hdv' cat /TOTAL.REPLAY/PREFS.CONF | od -An -tx1 | tr -d '\n' | grep -q '3d b1 0a' || { cat '$T/carry-hi.txt'; exit 1; }"
+"$P" carry "$T/old.hdv" "$T/box-plain.hdv" "$T/saved.hdv" "$T/out-saved.hdv" > "$T/carry-saved.txt" 2>&1; rc=$?
+check "cheat mode the box never changed isn't carried: a disk with it on, put back, keeps it" sh -c "
+    [ $rc -eq 0 ] && grep -q '^kept /TOTAL.REPLAY/PREFS.CONF' '$T/carry-saved.txt' &&
+    cmp -s '$T/out-saved.hdv' '$T/saved.hdv' || { cat '$T/carry-saved.txt'; exit 1; }"
 check "and nothing else of the new release changed" sh -c "
     [ \$(cmp -l '$T/new.hdv' '$T/out.hdv' | awk '{ print int((\$1 - 1) / 512) }' | uniq | wc -l) -le 3 ]"
 
