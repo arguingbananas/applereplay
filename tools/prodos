@@ -14,7 +14,8 @@ with it, so each save is carried by writing BOX's contents into the same
 file on NEW, and only when that is safe: NEW has the file at the same size
 and shape, and unchanged from OLD (else NEW's fix wins and the save is
 listed as not carried). PREFS.CONF is mostly attract-mode bookkeeping;
-of it only the cheat setting (CHEAT=0/1) is carried. Prints one line per
+of it only the cheat setting (CHEAT=0/1) is carried, and only when the
+box changed it. Prints one line per
 save: "carried PATH" or "not carried PATH: why". Exits 0 when everything was
 carried, 1 when something wasn't, 2 on bad input.
 """
@@ -129,14 +130,19 @@ def carry(old, box, new):
             continue
         if path == PREFS:
             want = cheat(box.read(path))
+            was = cheat(old.read(path))
             have = cheat(new.read(path)) if path in new.files else None
             # Compared without the high bit; the box's own byte is carried.
-            if want and have and (want[0] & 0x7F) != (have[0] & 0x7F):
+            # Only a setting the box changed is a save: a box that still has
+            # its release's value leaves NEW's (which may have cheat mode on,
+            # as a box's own saved disk put back can).
+            changed = want and (not was or (want[0] & 0x7F) != (was[0] & 0x7F))
+            if changed and have and (want[0] & 0x7F) != (have[0] & 0x7F):
                 text = new.read(path)
                 new.write(path, text.replace(b"CHEAT=" + have, b"CHEAT=" + want, 1))
                 lines.append(f"carried {name}: CHEAT={chr(want[0] & 0x7F)} (the rest is attract-mode bookkeeping)")
             else:
-                lines.append(f"kept {name}: nothing in it to carry (only CHEAT is, and it is the same)")
+                lines.append(f"kept {name}: nothing in it to carry (only CHEAT is, and the box didn't change it or the new release has it)")
             continue
         if path not in new.files:
             lines.append(f"not carried {name}: the new release has no such file")
