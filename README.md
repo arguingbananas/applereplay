@@ -243,8 +243,10 @@ address, then Total Replay, about a minute after power-on.
   the box's main route, and pulling its cable falls back to Wi-Fi (plugging
   it back in returns to Ethernet, no reboot needed). The password in
   `wifi.txt` sits on the stick as plain text: delete the file to rely on the
-  hashed one alone. Use a network with a password (WPA2 or WPA3), not an
-  open one, which anyone nearby can imitate. Until you set a network the
+  hashed one alone. Use a network with a password, not an open one, which
+  anyone nearby can imitate. The box speaks WPA2, which includes a router's
+  WPA2/WPA3 mixed mode; a WPA3-only network won't work (WPA3 needs the
+  password itself, and the box keeps only its hash). Until you set a network the
   radio stays off; if Ethernet reaches the box, it is the safer choice
   (see SECURITY.md). Wi-Fi needs
   Broadcom's firmware, which the build downloads (Debian's
