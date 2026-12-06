@@ -12,8 +12,8 @@ body:
   - type: input
     id: commit
     attributes:
-      label: Commit you built from
-      description: "`git rev-parse --short HEAD` in your checkout."
+      label: Version you built from
+      description: "`git describe --tags --always` in your checkout (a release like v1.0.0, or a commit)."
     validations:
       required: true
   - type: dropdown
