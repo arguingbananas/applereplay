@@ -1,11 +1,35 @@
 # The box's Wi-Fi script (overlay/usr/local/sbin/applereplay-wifi): how it reads
 # wifi.txt from the boot partition, and that it chooses wifi.txt over a network
 # set with tools/update-box wifi. Runs it on the build host against scratch
-# directories (BOOT, SSHCONF, RUN), with the host's wpa_passphrase.
+# directories (BOOT, SSHCONF, RUN), with the box's own wpa_passphrase from the
+# devroot (Debian 12's) when there is one, else the host's.
 WIFI=$PROJECT/overlay/usr/local/sbin/applereplay-wifi
-command -v wpa_passphrase > /dev/null || skip "no wpa_passphrase on this host (package wpasupplicant)"
 T=$SCRATCH/wifi
 rm -rf "$T" && mkdir -p "$T"
+if [ -x "$PROJECT/out/devroot/usr/bin/wpa_passphrase" ]; then
+    mkdir -p "$T/bin" "$T/devsrc" "$T/devbuild"
+    cat > "$T/bin/wpa_passphrase" <<WRAPPER
+#!/bin/sh
+DEVROOT_SRC='$T/devsrc' DEVROOT_BUILD='$T/devbuild' exec '$PROJECT/env/devroot' run wpa_passphrase "\$@"
+WRAPPER
+    chmod +x "$T/bin/wpa_passphrase"
+    PATH=$T/bin:$PATH
+    export PATH
+    # The script sets its own PATH; a copy of it puts the wrapper first.
+    grep -qx 'PATH=/usr/sbin:/usr/bin:/sbin:/bin' "$WIFI" ||
+        { echo "  FAIL  applereplay-wifi's PATH line changed: update tests/wifi.sh"; exit 1; }
+    sed "s|^PATH=/usr/sbin:|PATH=$T/bin:/usr/sbin:|" "$WIFI" > "$T/applereplay-wifi"
+    chmod +x "$T/applereplay-wifi"
+    WIFI=$T/applereplay-wifi
+else
+    command -v wpa_passphrase > /dev/null ||
+        skip "no wpa_passphrase (run env/devroot init, or install the host's package wpasupplicant)"
+fi
+# wpasupplicant 2.11's wpa_passphrase (Ubuntu 26.04's, for one) reads the
+# passphrase only from a terminal and refuses a pipe; the box's 2.10 reads a
+# pipe, which applereplay-wifi relies on (docs/NOTES.md, Next).
+printf 'password\n' | wpa_passphrase IEEE 2> /dev/null | grep -q '^[[:space:]]*psk=' ||
+    skip "this wpa_passphrase won't read a pipe (wpasupplicant 2.11 or newer): run env/devroot init to test with the box's"
 
 # IEEE 802.11i's test vector: passphrase "password" on network "IEEE".
 IEEE_PSK=f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e
