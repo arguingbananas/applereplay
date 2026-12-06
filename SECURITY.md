@@ -50,7 +50,8 @@ a hostile network or for people you don't trust near the box.
   Once on, every frame in range goes through Broadcom's closed firmware for
   this 2007 card (from 2010; nobody will fix it) before Linux sees it, and
   through wpa_supplicant, which Debian keeps patched. Prefer Ethernet where
-  it reaches the box. Use a network with a password (WPA2 or WPA3): an open
+  it reaches the box. Use a network with a password (WPA2, or a router's
+  WPA2/WPA3 mixed mode; the box can't use WPA3 alone): an open
   network can be imitated by anyone nearby, who then shares a network with
   the box (SSH still needs the key). Someone in range can also knock the box
   off Wi-Fi (the card has no protected management frames), which stops the
