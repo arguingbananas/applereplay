@@ -107,6 +107,9 @@ def load(path):
 
 def cheat(text):
     # PREFS.CONF's lines end in \n (it says so nowhere; seen on 6.0.1 and 6.1).
+    # The value is one byte, which Total Replay writes in the Apple II's
+    # high-bit ASCII when cheat mode is switched in its menu (0xB1 for "1",
+    # seen on a box in 2026-12), while the release ships a plain "0".
     for line in text.splitlines():
         if line.startswith(b"CHEAT="):
             return line[6:7]
@@ -126,10 +129,12 @@ def carry(old, box, new):
             continue
         if path == PREFS:
             want = cheat(box.read(path))
-            if path in new.files and want is not None and cheat(new.read(path)) not in (None, want):
+            have = cheat(new.read(path)) if path in new.files else None
+            # Compared without the high bit; the box's own byte is carried.
+            if want and have and (want[0] & 0x7F) != (have[0] & 0x7F):
                 text = new.read(path)
-                new.write(path, text.replace(b"CHEAT=" + cheat(text), b"CHEAT=" + want, 1))
-                lines.append(f"carried {name}: CHEAT={want.decode()} (the rest is attract-mode bookkeeping)")
+                new.write(path, text.replace(b"CHEAT=" + have, b"CHEAT=" + want, 1))
+                lines.append(f"carried {name}: CHEAT={chr(want[0] & 0x7F)} (the rest is attract-mode bookkeeping)")
             else:
                 lines.append(f"kept {name}: nothing in it to carry (only CHEAT is, and it is the same)")
             continue
