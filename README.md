@@ -104,8 +104,8 @@ in `assets/`:
   from the 1980s.
 
 `assets.sha256` has the SHA-256 of each file this was built and tested with
-(Total Replay 6.1, DummyKext 1.0). The build warns when yours differ; a newer
-Total Replay is fine, a damaged download is not. To check by hand:
+(Total Replay 6.1, DummyKext 1.0). The build stops when yours differs (`ALLOW_OTHER_ASSET=1` builds a newer
+Total Replay anyway; a damaged download is not fine). To check by hand:
 `sha256sum -c assets.sha256`.
 
 ## Build
@@ -150,7 +150,9 @@ Settings, as environment variables:
 | Variable | For | Default |
 | --- | --- | --- |
 | `TMPDIR` | `build.sh`: where the system is unpacked (about 2 GB) | `/dev/shm` if it has 4 GB free, else `/tmp` |
-| `LINAPPLE_REF` | `build.sh`: the linapple commit to build | the tested commit |
+| `LINAPPLE_REF` | `build.sh`: the linapple commit to build (warns when it isn't the tested one) | the tested commit |
+| `ALLOW_OTHER_ASSET` | `build.sh`: `1` builds a `total-replay.hdv` that isn't in `assets.sha256` | stops |
+| `REQUIRE_WIFI` | `build.sh`: `1` fails the build if the b43 firmware can't be downloaded | builds without Wi-Fi |
 | `ROOT_SIZE_MIB` | `mkimage.sh`: size of the root partition | 6144 |
 | `TEST_BOX` | `tests/run`: `1` also tests a running Apple TV over SSH | unset |
 | `TEST_HOST` | `tests/run`: the Apple TV's SSH address | `apple@applereplay.local` |

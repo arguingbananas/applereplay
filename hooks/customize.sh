@@ -8,6 +8,14 @@ export DEBIAN_FRONTEND=noninteractive
 
 echo "== overlay"
 # Copied before the kernel install so its initramfs is built with RESUME=none.
+# Git keeps only the executable bit, so a file's group/other write bits depend on
+# the checkout's umask; the image gets none, and a name the manifest below
+# couldn't read back is refused.
+if find "$STAGE/overlay" -type f | grep -q '[[:space:]\\]'; then
+    echo "customize.sh: overlay/ has a file name with whitespace or a backslash" >&2
+    exit 1
+fi
+find "$STAGE/overlay" -type f -exec chmod go-w {} +
 cp -r --no-preserve=ownership "$STAGE/overlay/." /
 chmod 0440 /etc/sudoers.d/apple
 # Which overlay files the image has, so tools/update-box can tell a file
@@ -122,6 +130,10 @@ if apt-get install -y --no-install-recommends firmware-b43-installer &&
     [ -f /lib/firmware/b43/ucode11.fw ]; then
     wifi_firmware=b43
 else
+    if [ "$(cat "$STAGE/require-wifi" 2>/dev/null)" = 1 ]; then
+        echo "customize.sh: no b43 firmware (download failed?) and REQUIRE_WIFI=1" >&2
+        exit 1
+    fi
     echo "customize.sh: WARNING: no b43 firmware (download failed?): this image has no Wi-Fi" >&2
     apt-get purge -y firmware-b43-installer || dpkg --purge --force-all firmware-b43-installer || true
     wifi_firmware=none
