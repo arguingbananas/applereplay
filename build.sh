@@ -4,6 +4,10 @@
 #   out/boot/vmlinuz,initrd  its kernel and initramfs, for mach_kernel
 #
 #   ./build.sh
+#
+# Environment: ALLOW_OTHER_ASSET=1 builds a total-replay.hdv that isn't the one
+# in assets.sha256; REQUIRE_WIFI=1 fails the build when the b43 firmware can't
+# be downloaded, instead of building an image without Wi-Fi.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -28,16 +32,24 @@ die() { echo "build.sh: $*" >&2; exit 1; }
 
 [ "$(id -u)" -ne 0 ] || die "run as your normal user, not root"
 [ -f "$HERE/assets/total-replay.hdv" ] || die "missing assets/total-replay.hdv"
-# assets.sha256 has the release this was tested with (Total Replay 6.1). Another
-# release is fine, so only warn; a damaged download looks the same from here.
-(cd "$HERE" && grep ' assets/total-replay\.hdv$' assets.sha256 | sha256sum -c --status -) ||
-    echo "build.sh: warning: assets/total-replay.hdv isn't the file in assets.sha256 (another release, or a bad download)" >&2
+# assets.sha256 has the release this was tested with (Total Replay 6.1). A
+# damaged or swapped download looks the same as another release from here, so
+# the build stops; ALLOW_OTHER_ASSET=1 goes on with a release you chose.
+if ! (cd "$HERE" && grep ' assets/total-replay\.hdv$' assets.sha256 | sha256sum -c --status -); then
+    [ "${ALLOW_OTHER_ASSET:-0}" = 1 ] ||
+        die "assets/total-replay.hdv isn't the file in assets.sha256 (a bad download, or another release: ALLOW_OTHER_ASSET=1 builds it anyway)"
+    echo "build.sh: warning: assets/total-replay.hdv isn't the file in assets.sha256; building it (ALLOW_OTHER_ASSET=1)" >&2
+fi
 mkdir -p "$OUT/ssh" "$OUT/src" "$OUT/boot" "$OUT/hostkeys/etc/ssh"
 
 # Our login key, and the box's SSH host keys. Both persist across rebuilds.
 [ -f "$OUT/ssh/totalreplay_ed25519" ] ||
     ssh-keygen -q -t ed25519 -N '' -C totalreplay -f "$OUT/ssh/totalreplay_ed25519"
 ssh-keygen -A -f "$OUT/hostkeys"
+
+DEFAULT_LINAPPLE_REF=$(sed -n 's/^LINAPPLE_REF=\${LINAPPLE_REF:-\(.*\)}$/\1/p' "$0")
+[ "$LINAPPLE_REF" = "$DEFAULT_LINAPPLE_REF" ] ||
+    echo "build.sh: warning: LINAPPLE_REF=$LINAPPLE_REF isn't the tested pin ($DEFAULT_LINAPPLE_REF)" >&2
 
 # The pinned commit plus patches/, the same way tools/update-box gets it.
 "$HERE/env/linapple-src" "$LINAPPLE_REF"
@@ -99,6 +111,7 @@ mmdebstrap \
     --customize-hook="upload '$HERE/tools/fps' $STAGE/fps" \
     --customize-hook="upload '$HERE/logo/BootLogo.png' $STAGE/BootLogo.png" \
     --customize-hook="upload '$OUT/release' $STAGE/release" \
+    --customize-hook="echo '${REQUIRE_WIFI:-0}' > \"\$1$STAGE/require-wifi\"" \
     --customize-hook="upload '$HERE/hooks/customize.sh' $STAGE/customize.sh" \
     --customize-hook="upload '$HERE/hooks/remove-build-tools.sh' /var/tmp/remove-build-tools.sh" \
     --customize-hook='chroot "$1" sh /var/tmp/stage/customize.sh' \
