@@ -65,8 +65,8 @@ Version: 2.40-2
 Package: bsdutils
 Status: install ok installed
 Architecture: i386
-Source: util-linux (2.38.1-5+deb12u3)
-Version: 1:2.38.1-5+deb12u3
+Source: util-linux (2.38.1-5+deb12u4)
+Version: 1:2.38.1-5+deb12u4
 
 Package: bzip2
 Status: install ok installed
@@ -97,31 +97,31 @@ Version: 0.5.12-2
 Package: dbus
 Status: install ok installed
 Architecture: i386
-Version: 1.14.10-1~deb12u1
+Version: 1.14.10-1~deb12u2
 
 Package: dbus-bin
 Status: install ok installed
 Architecture: i386
 Source: dbus
-Version: 1.14.10-1~deb12u1
+Version: 1.14.10-1~deb12u2
 
 Package: dbus-daemon
 Status: install ok installed
 Architecture: i386
 Source: dbus
-Version: 1.14.10-1~deb12u1
+Version: 1.14.10-1~deb12u2
 
 Package: dbus-session-bus-common
 Status: install ok installed
 Architecture: all
 Source: dbus
-Version: 1.14.10-1~deb12u1
+Version: 1.14.10-1~deb12u2
 
 Package: dbus-system-bus-common
 Status: install ok installed
 Architecture: all
 Source: dbus
-Version: 1.14.10-1~deb12u1
+Version: 1.14.10-1~deb12u2
 
 Package: debconf
 Status: install ok installed
@@ -413,7 +413,7 @@ Package: libblkid1
 Status: install ok installed
 Architecture: i386
 Source: util-linux
-Version: 2.38.1-5+deb12u3
+Version: 2.38.1-5+deb12u4
 
 Package: libbpf1
 Status: install ok installed
@@ -443,13 +443,13 @@ Package: libc-bin
 Status: install ok installed
 Architecture: i386
 Source: glibc
-Version: 2.36-9+deb12u14
+Version: 2.36-9+deb12u15
 
 Package: libc6
 Status: install ok installed
 Architecture: i386
 Source: glibc
-Version: 2.36-9+deb12u14
+Version: 2.36-9+deb12u15
 
 Package: libcaca0
 Status: install ok installed
@@ -533,7 +533,7 @@ Package: libdbus-1-3
 Status: install ok installed
 Architecture: i386
 Source: dbus
-Version: 1.14.10-1~deb12u1
+Version: 1.14.10-1~deb12u2
 
 Package: libde265-0
 Status: install ok installed
@@ -659,7 +659,7 @@ Package: libfdisk1
 Status: install ok installed
 Architecture: i386
 Source: util-linux
-Version: 2.38.1-5+deb12u3
+Version: 2.38.1-5+deb12u4
 
 Package: libffi8
 Status: install ok installed
@@ -1016,7 +1016,7 @@ Package: libmount1
 Status: install ok installed
 Architecture: i386
 Source: util-linux
-Version: 2.38.1-5+deb12u3
+Version: 2.38.1-5+deb12u4
 
 Package: libmp3lame0
 Status: install ok installed
@@ -1321,7 +1321,7 @@ Package: libsmartcols1
 Status: install ok installed
 Architecture: i386
 Source: util-linux
-Version: 2.38.1-5+deb12u3
+Version: 2.38.1-5+deb12u4
 
 Package: libsndfile1
 Status: install ok installed
@@ -1433,7 +1433,7 @@ Package: libuuid1
 Status: install ok installed
 Architecture: i386
 Source: util-linux
-Version: 2.38.1-5+deb12u3
+Version: 2.38.1-5+deb12u4
 
 Package: libvorbis0a
 Status: install ok installed
@@ -1769,23 +1769,23 @@ Status: install ok installed
 Architecture: all
 Version: 4.12.1~deb12u1
 
-Package: linux-image-6.1.0-57-686-pae
+Package: linux-image-6.1.0-58-686-pae
 Status: install ok installed
 Architecture: i386
-Source: linux-signed-i386 (6.1.192+3)
-Version: 6.1.192-3
+Source: linux-signed-i386 (6.1.194+1)
+Version: 6.1.194-1
 
 Package: linux-image-686-pae
 Status: install ok installed
 Architecture: i386
-Source: linux-signed-i386 (6.1.192+3)
-Version: 6.1.192-3
+Source: linux-signed-i386 (6.1.194+1)
+Version: 6.1.194-1
 
 Package: linux-libc-dev
 Status: install ok installed
 Architecture: i386
 Source: linux
-Version: 6.1.192-3
+Version: 6.1.194-1
 
 Package: login
 Status: install ok installed
@@ -1813,7 +1813,7 @@ Package: mount
 Status: install ok installed
 Architecture: i386
 Source: util-linux
-Version: 2.38.1-5+deb12u3
+Version: 2.38.1-5+deb12u4
 
 Package: nano
 Status: install ok installed
@@ -2016,13 +2016,13 @@ Version: 37~deb12u1
 Package: util-linux
 Status: install ok installed
 Architecture: i386
-Version: 2.38.1-5+deb12u3
+Version: 2.38.1-5+deb12u4
 
 Package: util-linux-extra
 Status: install ok installed
 Architecture: i386
 Source: util-linux
-Version: 2.38.1-5+deb12u3
+Version: 2.38.1-5+deb12u4
 
 Package: wget
 Status: install ok installed
