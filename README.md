@@ -361,7 +361,12 @@ What the build uses keeps its own license:
 - cctools-port: the Apple Public Source License 2.0. It is a build tool only;
   nothing from it ends up in the image.
 - Apple's `boot.efi`: Apple's, proprietary. That is why you fetch it yourself.
-- Debian's packages: each under its own license. All of them come from
-  Debian's main archive, so all are free software (the GPL, LGPL, MIT, BSD
-  and others). The image keeps Debian's notice for each one in
+- Debian's packages: each under its own license. All but two come from
+  Debian's main archive, so they are free software (the GPL, LGPL, MIT, BSD
+  and others). The two from Debian's contrib section are for Wi-Fi:
+  `firmware-b43-installer` and `b43-fwcutter` are free software themselves,
+  but at build time they download Broadcom's firmware for the Wi-Fi card,
+  which is proprietary and may not be redistributed. It ends up in the image
+  (`/usr/lib/firmware/b43`), one more reason not to share a built image. The
+  image keeps Debian's notice for each package in
   `/usr/share/doc/<package>/copyright`.
