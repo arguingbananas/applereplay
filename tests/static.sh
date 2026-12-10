@@ -135,12 +135,27 @@ check "the kernel pin check is quiet while Debian's newest kernel is known to be
     printf '\nPackage: linux-image-686-pae\nVersion: 99.0-1\n' | cat '$SCRATCH/bad.pkgs' - > '$SCRATCH/new.pkgs' &&
     ! sh '$PROJECT/.github/kernel-pin-check.sh' '$SCRATCH/new.pkgs' > '$SCRATCH/pin.md' &&
     grep -q '\*\*99.0-1\*\*' '$SCRATCH/pin.md'"
-# Which files they are, not whether yours match: build.sh and mkimage.sh warn about that.
+# Which files they are, not whether yours match: build.sh and mkimage.sh check that.
 check "assets.sha256 names the four files the build takes from assets/" sh -c "
     [ \"\$(grep -cE '^[0-9a-f]{64}  assets/' '$PROJECT/assets.sha256')\" -eq 4 ] &&
     [ \"\$(wc -l < '$PROJECT/assets.sha256')\" -eq 4 ] &&
     grep -q ' assets/total-replay\.hdv\$' '$PROJECT/assets.sha256' &&
     grep -q ' assets/atv-boot/boot\.efi\$' '$PROJECT/assets.sha256'"
+# build.sh's first checks, in a copy with a fake total-replay.hdv: they stop it
+# before it makes keys or starts mmdebstrap.
+rm -rf "$SCRATCH/asset"; mkdir -p "$SCRATCH/asset/assets"
+cp "$PROJECT/build.sh" "$PROJECT/assets.sha256" "$SCRATCH/asset/"
+echo 'not Total Replay' > "$SCRATCH/asset/assets/total-replay.hdv"
+check "build.sh stops on a total-replay.hdv that isn't the one in assets.sha256" sh -c "
+    ! sh '$SCRATCH/asset/build.sh' 2> '$SCRATCH/asset/err' &&
+    grep -q 'ALLOW_OTHER_ASSET=1 builds it anyway' '$SCRATCH/asset/err' &&
+    [ ! -e '$SCRATCH/asset/out' ]"
+check "build.sh takes only 0 or 1 for ALLOW_OTHER_ASSET and REQUIRE_WIFI" sh -c "
+    ! ALLOW_OTHER_ASSET=yes sh '$SCRATCH/asset/build.sh' 2> '$SCRATCH/asset/err' &&
+    grep -q 'ALLOW_OTHER_ASSET must be 0 or 1' '$SCRATCH/asset/err' &&
+    ! REQUIRE_WIFI=yes sh '$SCRATCH/asset/build.sh' 2> '$SCRATCH/asset/err' &&
+    grep -q 'REQUIRE_WIFI must be 0 or 1' '$SCRATCH/asset/err' &&
+    [ ! -e '$SCRATCH/asset/out' ]"
 check "git ignores build output, keys, assets and personal notes" \
     git check-ignore out/ssh/totalreplay_ed25519 out/hostkeys assets/total-replay.hdv \
         assets/atv-boot/boot.efi env/root CLAUDE.local.md
