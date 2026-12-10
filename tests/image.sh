@@ -165,6 +165,20 @@ check "the firewall drops what it doesn't name, and names SSH and mDNS" sh -c '
     grep -qx " *ip saddr @local_ipv4 udp dport 5353 accept" etc/nftables.conf &&
     grep -qx " *elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }" etc/nftables.conf &&
     ! grep -qE "^ *(tcp|udp) dport (22|5353) accept" etc/nftables.conf'
+# The overlay as the image has it: no group or other write, whatever the
+# checkout's umask gave the files here.
+(cd "$PROJECT/overlay" && find . -type f) > "$T/overlay-files"
+check "no overlay file in the image is writable by group or others" sh -c '
+    tar -tv -f "$1" -T "$2" > "$3" &&
+    [ "$(wc -l < "$3")" -eq "$(wc -l < "$2")" ] &&
+    ! cut -c1-10 "$3" | grep -qE "^.....w|^........w"' sh "$PROJECT/out/rootfs.tar" "$T/overlay-files" "$T/overlay-modes"
+check "the firewall answers ping at most 10 a second (before conntrack, which would pass a flood), and drops the rest" sh -c '
+    grep -qx " *icmp type echo-request limit rate 10/second burst 20 packets accept" etc/nftables.conf &&
+    grep -qx " *icmp type echo-request drop" etc/nftables.conf &&
+    [ "$(grep -n "echo-request drop" etc/nftables.conf | cut -d: -f1)" -lt \
+      "$(grep -n "meta l4proto { icmp, icmpv6 } accept" etc/nftables.conf | cut -d: -f1)" ] &&
+    [ "$(grep -n "echo-request limit" etc/nftables.conf | cut -d: -f1)" -lt \
+      "$(grep -n "ct state established,related accept" etc/nftables.conf | cut -d: -f1)" ]'
 # The same files, checked by the image's own nft and systemd: the devroot is
 # the image's system plus its build tools, if it was made from this build's
 # rootfs-dev.tar. bwrap (env/devroot

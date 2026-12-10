@@ -31,6 +31,8 @@ libzip-dev zlib1g-dev libsdl2-dev libsdl1.2-dev libsdl-image1.2-dev
 die() { echo "build.sh: $*" >&2; exit 1; }
 
 [ "$(id -u)" -ne 0 ] || die "run as your normal user, not root"
+case ${ALLOW_OTHER_ASSET:-0} in 0|1) ;; *) die "ALLOW_OTHER_ASSET must be 0 or 1" ;; esac
+case ${REQUIRE_WIFI:-0} in 0|1) ;; *) die "REQUIRE_WIFI must be 0 or 1" ;; esac
 [ -f "$HERE/assets/total-replay.hdv" ] || die "missing assets/total-replay.hdv"
 # assets.sha256 has the release this was tested with (Total Replay 6.1). A
 # damaged or swapped download looks the same as another release from here, so
@@ -47,7 +49,7 @@ mkdir -p "$OUT/ssh" "$OUT/src" "$OUT/boot" "$OUT/hostkeys/etc/ssh"
     ssh-keygen -q -t ed25519 -N '' -C totalreplay -f "$OUT/ssh/totalreplay_ed25519"
 ssh-keygen -A -f "$OUT/hostkeys"
 
-DEFAULT_LINAPPLE_REF=$(sed -n 's/^LINAPPLE_REF=\${LINAPPLE_REF:-\(.*\)}$/\1/p' "$0")
+DEFAULT_LINAPPLE_REF=$(sed -n 's/^LINAPPLE_REF=\${LINAPPLE_REF:-\(.*\)}$/\1/p' "$HERE/build.sh")
 [ "$LINAPPLE_REF" = "$DEFAULT_LINAPPLE_REF" ] ||
     echo "build.sh: warning: LINAPPLE_REF=$LINAPPLE_REF isn't the tested pin ($DEFAULT_LINAPPLE_REF)" >&2
 
