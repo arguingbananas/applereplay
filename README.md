@@ -104,8 +104,8 @@ in `assets/`:
   from the 1980s.
 
 `assets.sha256` has the SHA-256 of each file this was built and tested with
-(Total Replay 6.1, DummyKext 1.0). The build stops when yours differs (`ALLOW_OTHER_ASSET=1` builds a newer
-Total Replay anyway; a damaged download is not fine). To check by hand:
+(Total Replay 6.1, DummyKext 1.0). The build stops when your total-replay.hdv differs (`ALLOW_OTHER_ASSET=1` builds a newer
+Total Replay anyway; a damaged download is not fine); for boot.efi and DummyKext, mkimage.sh only warns. To check by hand:
 `sha256sum -c assets.sha256`.
 
 ## Build

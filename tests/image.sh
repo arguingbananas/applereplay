@@ -176,6 +176,8 @@ check "the firewall answers ping at most 10 a second (before conntrack, which wo
     grep -qx " *icmp type echo-request limit rate 10/second burst 20 packets accept" etc/nftables.conf &&
     grep -qx " *icmp type echo-request drop" etc/nftables.conf &&
     [ "$(grep -n "echo-request drop" etc/nftables.conf | cut -d: -f1)" -lt \
+      "$(grep -n "ct state established,related accept" etc/nftables.conf | cut -d: -f1)" ] &&
+    [ "$(grep -n "echo-request drop" etc/nftables.conf | cut -d: -f1)" -lt \
       "$(grep -n "meta l4proto { icmp, icmpv6 } accept" etc/nftables.conf | cut -d: -f1)" ] &&
     [ "$(grep -n "echo-request limit" etc/nftables.conf | cut -d: -f1)" -lt \
       "$(grep -n "ct state established,related accept" etc/nftables.conf | cut -d: -f1)" ]'
