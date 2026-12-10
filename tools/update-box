@@ -71,6 +71,12 @@ host=${1:-apple@applereplay.local}
 PREV=/usr/local/lib/totalreplay/previous
 
 die() { echo "update-box: $*" >&2; exit 1; }
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 2; }
+# The usage needs no key, so it comes before the key checks.
+case $cmd in
+status | wifi | kernel | linapple | rollback | packages | overlay | totalreplay) ;;
+*) usage ;;
+esac
 # UPDATE_BOX_SSH: a command to run instead of ssh (tests/update-box.sh plays
 # a box with it).
 [ -n "${UPDATE_BOX_SSH:-}" ] || [ -f "$OUT/ssh/totalreplay_ed25519" ] ||
@@ -710,5 +716,5 @@ rollback) rollback ;;
 packages) packages ;;
 overlay) overlay ;;
 totalreplay) totalreplay ;;
-*) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 2 ;;
+*) usage ;;
 esac
