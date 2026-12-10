@@ -11,7 +11,7 @@ echo "== overlay"
 # Git keeps only the executable bit, so a file's group/other write bits depend on
 # the checkout's umask; the image gets none, and a name the manifest below
 # couldn't read back is refused.
-if find "$STAGE/overlay" -type f | grep -q '[[:space:]\\]'; then
+if [ -n "$(find "$STAGE/overlay" -name '*[[:space:]\\]*')" ]; then
     echo "customize.sh: overlay/ has a file name with whitespace or a backslash" >&2
     exit 1
 fi
@@ -130,7 +130,11 @@ if apt-get install -y --no-install-recommends firmware-b43-installer &&
     [ -f /lib/firmware/b43/ucode11.fw ]; then
     wifi_firmware=b43
 else
-    if [ "$(cat "$STAGE/require-wifi" 2>/dev/null)" = 1 ]; then
+    # Read without hiding errors: a missing setting must stop a strict build,
+    # not quietly pass as 0.
+    require_wifi=$(cat "$STAGE/require-wifi")
+    case $require_wifi in 0|1) ;; *) echo "customize.sh: REQUIRE_WIFI is '$require_wifi'" >&2; exit 1 ;; esac
+    if [ "$require_wifi" = 1 ]; then
         echo "customize.sh: no b43 firmware (download failed?) and REQUIRE_WIFI=1" >&2
         exit 1
     fi
