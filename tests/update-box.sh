@@ -6,8 +6,9 @@
 U=$PROJECT/tools/update-box
 D=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe)
 
-check "update-box without a command prints its usage, every command in it, and exits 2" sh -c "
-    '$U' > '$SCRATCH/usage.txt' 2>&1; [ \$? -eq 2 ] &&
+# With no ssh-agent: the usage mustn't need the box's key.
+check "update-box without a command prints its usage, every command in it, and exits 2, with no key loaded" sh -c "
+    env -u SSH_AUTH_SOCK '$U' > '$SCRATCH/usage.txt' 2>&1; [ \$? -eq 2 ] &&
     for c in status linapple rollback 'packages --check' 'packages \[host\]' PACKAGES_UPDATED 'overlay --check' 'overlay --rollback' OVERLAY_UPDATED 'totalreplay --check' 'totalreplay --rollback' TOTALREPLAY_HDV 'kernel --check' 'kernel --rollback' boot-recover KERNEL_UPDATED 'wifi --check' 'wifi --off'; do
         grep -q \"\$c\" '$SCRATCH/usage.txt' || { echo \"usage lacks \$c\"; exit 1; }
     done"
