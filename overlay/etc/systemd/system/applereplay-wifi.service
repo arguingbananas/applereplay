@@ -1,8 +1,8 @@
 [Unit]
 Description=Join the Wi-Fi network set on the boot partition or over SSH
-# Alongside Ethernet, not after it (networking.service waits for Ethernet's
-# DHCP, which with no cable is the whole DHCP timeout): a box booted without
-# its cable has its Wi-Fi address in time for the boot splash to show it.
+# Alongside Ethernet, not after networking.service: nothing here needs to
+# wait for Ethernet, and a box booted without its cable should have its Wi-Fi
+# address in time for the boot splash to show it.
 After=local-fs.target network-pre.target
 Wants=network-pre.target
 # Not Before=network.target, though it brings an interface up: the login on
@@ -16,11 +16,12 @@ ExecStart=/usr/local/sbin/applereplay-wifi start
 ExecStop=/usr/local/sbin/applereplay-wifi stop
 RuntimeDirectory=applereplay-wifi
 RuntimeDirectoryPreserve=yes
-# A network out of range: dhclient gives up after a minute, not the boot.
+# It waits up to 30 s for the card; ifup itself returns at once.
 TimeoutStartSec=150
 # Not confined like the other root services: ifup starts wpa_supplicant and
-# dhclient here, which keep running in this service and would inherit any
-# sandbox (dhclient writes /etc/resolv.conf and /var/lib/dhcp). Debian's own
+# dhcpcd here, which keep running in this service and would inherit any
+# sandbox (dhcpcd writes /etc/resolv.conf and /var/lib/dhcpcd, and confines
+# itself: only its small privileged proxy stays root). Debian's own
 # networking.service runs ifup unconfined too.
 
 [Install]
