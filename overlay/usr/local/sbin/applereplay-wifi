@@ -88,15 +88,11 @@ start() {
     fi
     say "joining the network from $source"
     ifup wlan0
-    # ifup returns 0 even when DHCP got nothing: dhclient then keeps trying in
-    # the background, with wpa_supplicant, so the box joins once the network
-    # is in range. Say what happened from the address.
-    addr=$(ip -4 -br addr show wlan0 2>/dev/null | awk '{ print $3 }')
-    if [ -n "$addr" ]; then
-        say "wlan0: $addr"
-    else
-        say "wlan0 has no address yet (wrong password, or out of range?); it keeps trying in the background (see wpa_supplicant's and dhclient's messages)"
-    fi
+    # ifup returns at once: wpa_supplicant joins and dhcpcd asks for an
+    # address in the background once it has (see /etc/dhcpcd.conf), and both
+    # keep trying until the network is in range. Their messages say how it
+    # went (journalctl -t dhcpcd -t wpa_supplicant).
+    say "wlan0 is up; it gets its address once it has joined the network"
     return 0
 }
 

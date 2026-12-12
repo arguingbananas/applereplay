@@ -1,0 +1,95 @@
+#!/bin/sh
+# Swap one Debian package for another on a running box (tools/package-swaps
+# lists them; tools/update-box packages runs this as root on the box):
+#   update-box-swap trust     exit 0 when apt trusts only Debian's signed
+#                             archive, else say why and exit 1
+#   update-box-swap pending OLD NEW [OLD NEW...]
+#                             the pairs ("OLD NEW") whose OLD is installed
+#   update-box-swap apply OLD NEW [OLD NEW...]
+#                             for each pending pair: NEW from Debian's archive,
+#                             its files checked, then OLD purged
+# A swap can only bring in what Debian signed: apt checks every package
+# against the signed Release files, and "trust" first makes sure nothing has
+# loosened that (unsigned or insecure sources, keys other than Debian's own,
+# untouched as debian-archive-keyring installed them). update-box has already
+# checked that each NEW is in the recorded image and each OLD isn't.
+# OLD goes only once NEW is installed and checked, so a failure never leaves
+# the box without either; and only if purging it removes nothing else.
+# APT_ETC (default /etc/apt) can be changed for tests.
+set -u
+APT_ETC=${APT_ETC:-/etc/apt}
+die() { echo "update-box-swap: $*" >&2; exit 1; }
+name_ok() { echo "$1" | grep -qxE '[a-z0-9][a-z0-9+.-]*'; }
+installed() { [ "$(dpkg-query -W -f '${Status}' "$1" 2>/dev/null)" = "install ok installed" ]; }
+
+trust() {
+    dump=$(apt-config dump) || die "apt-config failed; can't tell what apt trusts"
+    bad=$(echo "$dump" | grep -iE '^(Acquire::AllowInsecureRepositories|Acquire::AllowDowngradeToInsecureRepositories|Acquire::AllowWeakRepositories|APT::Get::AllowUnauthenticated) "(1|true|yes|on)"' || true)
+    [ -z "$bad" ] || die "apt is set to accept unsigned packages: $bad"
+    for f in "$APT_ETC/sources.list" "$APT_ETC"/sources.list.d/*.list "$APT_ETC"/sources.list.d/*.sources; do
+        [ -f "$f" ] || continue
+        lines=$(grep -vE '^[[:space:]]*(#|$)' "$f")
+        if echo "$lines" | grep -qiE 'trusted|allow-insecure|allow-weak|signed-by'; then
+            die "$f overrides apt's signature checks (trusted, allow-insecure, allow-weak or signed-by)"
+        fi
+        # Debian's own mirrors only: every URI (one-line sources: the field
+        # after "deb" and its [options]; deb822: the URIs: values) must be
+        # http(s)://deb.debian.org/ or security.debian.org/, nothing else
+        # (file:, mirror+file:, cdrom: and other hosts are refused).
+        case $f in
+        *.sources) uris=$(echo "$lines" | sed -n 's/^[Uu][Rr][Ii][Ss]:[[:space:]]*//p' | tr ' ' '\n') ;;
+        *) uris=$(echo "$lines" | sed 's/\[[^]]*\]//' | awk '{ print $2 }') ;;
+        esac
+        other=$(echo "$uris" | grep -v '^$' | grep -vE '^https?://(deb|security)\.debian\.org/' || true)
+        [ -z "$other" ] || die "$f names a source that isn't Debian's: $other"
+    done
+    [ ! -e "$APT_ETC/trusted.gpg" ] || die "$APT_ETC/trusted.gpg exists: apt trusts a key that isn't Debian's archive key"
+    for k in "$APT_ETC"/trusted.gpg.d/*; do
+        [ -e "$k" ] || continue
+        owner=$(dpkg -S "$k" 2>/dev/null | cut -d: -f1)
+        [ "$owner" = debian-archive-keyring ] || die "apt trusts $k, which isn't Debian's archive keyring"
+    done
+    changed=$(dpkg --verify debian-archive-keyring) || die "couldn't verify debian-archive-keyring (not installed?)"
+    [ -z "$changed" ] || die "debian-archive-keyring's files have been changed: $changed"
+}
+
+pairs() {   # pairs MODE OLD NEW...: check the names, then act on each pair
+    mode=$1; shift
+    [ $# -gt 0 ] && [ $(($# % 2)) -eq 0 ] || die "pairs of package names needed (OLD NEW)"
+    for n in "$@"; do name_ok "$n" || die "not a Debian package name: $n"; done
+    while [ $# -gt 0 ]; do
+        old=$1 new=$2; shift 2
+        installed "$old" || continue
+        if [ "$mode" = pending ]; then echo "$old $new"; continue; fi
+        swap "$old" "$new" || exit 1
+    done
+}
+
+swap() {
+    old=$1 new=$2
+    # Purging OLD must take nothing else with it (a package that depends on it).
+    removes=$(apt-get -s purge "$old" | sed -n 's/^\(Purg\|Remv\) \([^ ]*\).*/\2/p' | sort -u | tr '\n' ' ')
+    [ "$removes" = "$old " ] || die "purging $old would also remove: $removes; not swapping"
+    echo "Installing $new from Debian's archive..."
+    DEBIAN_FRONTEND=noninteractive apt-get -y -q --no-install-recommends \
+        -o Acquire::AllowInsecureRepositories=false \
+        -o Acquire::AllowDowngradeToInsecureRepositories=false \
+        -o APT::Get::AllowUnauthenticated=false \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+        install "$new" || die "couldn't install $new; $old left as it was"
+    installed "$new" || die "$new isn't installed after apt-get; $old left as it was"
+    # Its files as the package has them (a config file we ship differs: " c ").
+    verify=$(dpkg --verify "$new") || die "couldn't verify $new; $old left installed"
+    changed=$(echo "$verify" | grep -v ' c /' || true)
+    [ -z "$changed" ] || die "$new's files don't match its package: $changed; $old left installed"
+    echo "Purging $old..."
+    DEBIAN_FRONTEND=noninteractive apt-get -y -q purge "$old" || die "$new is installed but $old couldn't be purged"
+    echo "swapped $old for $new"
+}
+
+case ${1:-} in
+trust) trust ;;
+pending) shift; pairs pending "$@" ;;
+apply) shift; trust; pairs apply "$@" ;;
+*) sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
