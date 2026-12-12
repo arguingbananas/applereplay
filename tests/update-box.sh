@@ -530,6 +530,7 @@ SB=$PROJECT/tools/update-box-swap
 mkdir -p "$SWT/bin"
 cat > "$SWT/bin/apt-config" <<'EOF'
 #!/bin/sh
+[ -z "${FAKE_APTCONF_FAIL:-}" ] || exit 100
 printf 'APT "";\nAcquire::AllowInsecureRepositories "0";\n%s\n' "${FAKE_APTCONF:-}"
 EOF
 cat > "$SWT/bin/dpkg-query" <<'EOF'
@@ -541,7 +542,8 @@ cat > "$SWT/bin/dpkg" <<'EOF'
 #!/bin/sh
 case $1 in
 -S) echo "${FAKE_KEYOWNER:-debian-archive-keyring}: $2" ;;
---verify) case $2 in debian-archive-keyring) printf '%s' "${FAKE_KEYVERIFY:-}" ;; *) printf '%s' "${FAKE_VERIFY:-}" ;; esac ;;
+--verify) [ "${FAKE_VERIFY_FAIL:-}" != "$2" ] || { echo "dpkg: package '$2' is not installed" >&2; exit 1; }
+    case $2 in debian-archive-keyring) printf '%s' "${FAKE_KEYVERIFY:-}" ;; *) printf '%s' "${FAKE_VERIFY:-}" ;; esac ;;
 esac
 EOF
 cat > "$SWT/bin/apt-get" <<'EOF'
@@ -567,7 +569,10 @@ swap_trust_checks() {
     for bad in 'deb [trusted=yes] http://deb.debian.org/debian bookworm main' \
         'deb [signed-by=/tmp/k.gpg] http://deb.debian.org/debian bookworm main' \
         'deb http://evil.example.org/debian bookworm main' \
-        'deb https://deb.debian.org.evil.example/debian bookworm main'; do
+        'deb https://deb.debian.org.evil.example/debian bookworm main' \
+        'deb file:///srv/repo bookworm main' \
+        'deb mirror+file:///etc/apt/mirrors.txt bookworm main' \
+        'deb [arch=i386] cdrom:[Debian]/ bookworm main'; do
         swfresh && echo "$bad" > "$SWT/etc/sources.list.d/x.list"
         ! swrun trust 2>/dev/null || { echo "accepted: $bad"; return 1; }
     done
@@ -578,6 +583,12 @@ swap_trust_checks() {
     swfresh && ! FAKE_KEYVERIFY='??5?????? /etc/apt/trusted.gpg.d/x.asc' swrun trust 2>/dev/null || { echo "accepted a changed keyring"; return 1; }
     swfresh && ! FAKE_APTCONF='APT::Get::AllowUnauthenticated "true";' swrun trust 2>/dev/null || { echo "accepted AllowUnauthenticated"; return 1; }
     swfresh && ! FAKE_APTCONF='Acquire::AllowInsecureRepositories "1";' swrun trust 2>/dev/null || { echo "accepted AllowInsecureRepositories"; return 1; }
+    swfresh && printf 'Types: deb\nURIs: http://deb.debian.org/debian file:///srv/repo\nSuites: bookworm\n' > "$SWT/etc/sources.list.d/x.sources"
+    ! swrun trust 2>/dev/null || { echo "accepted a deb822 file: URI"; return 1; }
+    swfresh && printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: bookworm\n' > "$SWT/etc/sources.list.d/x.sources"
+    swrun trust 2>/dev/null || { echo "refused a plain deb822 Debian source"; return 1; }
+    swfresh && ! FAKE_APTCONF_FAIL=1 swrun trust 2>/dev/null || { echo "trusted though apt-config failed"; return 1; }
+    swfresh && ! FAKE_VERIFY_FAIL=debian-archive-keyring swrun trust 2>/dev/null || { echo "trusted though the keyring couldn't be verified"; return 1; }
 }
 check "update-box-swap trusts only Debian's mirrors and keys, with apt's signature checks on" swap_trust_checks
 swap_apply_checks() {
@@ -590,6 +601,8 @@ swap_apply_checks() {
         { echo "old purged after a failed install"; return 1; }
     swfresh && ! FAKE_VERIFY='??5?????? /usr/sbin/dhcpcd' swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
         [ -e "$SWT/inst/isc-dhcp-client" ] || { echo "old purged though the new package's files don't match"; return 1; }
+    swfresh && ! FAKE_VERIFY_FAIL=dhcpcd-base swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
+        [ -e "$SWT/inst/isc-dhcp-client" ] || { echo "old purged though the new package couldn't be verified"; return 1; }
     # Our own dhcpcd.conf in place of Debian's is fine.
     swfresh && FAKE_VERIFY='??5?????? c /etc/dhcpcd.conf' swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 ||
         { echo "refused over a changed config file"; return 1; }
