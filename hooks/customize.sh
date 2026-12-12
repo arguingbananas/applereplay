@@ -171,5 +171,5 @@ cat /etc/applereplay-release
 
 apt-get clean
 rm -rf "$STAGE"
-# mmdebstrap copied in the build host's resolv.conf; dhclient writes the real one.
+# mmdebstrap copied in the build host's resolv.conf; dhcpcd writes the real one.
 rm -f /etc/resolv.conf

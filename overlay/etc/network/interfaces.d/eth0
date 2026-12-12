@@ -1,3 +1,6 @@
 auto eth0
 allow-hotplug eth0
 iface eth0 inet dhcp
+    # dhcpcd gives each route a metric of its own (1002 here) unless told one,
+    # which would put Wi-Fi's (600, interfaces.d/wlan0) first.
+    metric 100

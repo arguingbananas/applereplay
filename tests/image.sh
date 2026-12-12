@@ -13,7 +13,7 @@ tar -x -f "$PROJECT/out/rootfs.tar" -C "$T/root" --wildcards \
     ./usr/share/plymouth/themes/applereplay/BootLogo.png ./usr/lib/systemd/system-shutdown \
     './home/apple/.ssh/authorized_keys' './usr/local/bin/*' './usr/local/sbin/*' './usr/local/lib/totalreplay/*' \
     ./usr/bin/hda-verb ./usr/sbin/thd ./etc/triggerhappy ./etc/udev/rules.d './boot/vmlinuz-*' ./var/lib/dpkg/status \
-    ./etc/network ./etc/sysctl.d ./etc/dhcp/dhclient.conf ./usr/sbin/wpa_supplicant ./usr/sbin/iw ./usr/lib/firmware/b43 2>/dev/null
+    ./etc/network ./etc/sysctl.d ./etc/dhcpcd.conf ./usr/sbin/dhcpcd ./usr/sbin/wpa_supplicant ./usr/sbin/iw ./usr/lib/firmware/b43 2>/dev/null
 R=$T/root
 
 # The image is only worth checking against the repo if it was built after
@@ -99,8 +99,15 @@ check "Wi-Fi: wpa_supplicant and iw, b43 firmware ($(rel WIFI_FIRMWARE)), wlan0 
         { echo "Debian'"'"'s wpa_supplicant.service is enabled"; exit 1; }
     ! grep -qx "Package: wireless-regdb" var/lib/dpkg/status ||
         { echo "wireless-regdb is installed: it delays the boot by about 20 s (docs/NOTES.md, Wi-Fi)"; exit 1; }'
-check "dhclient gives up after 15 s and tries again 10 s later (a box booted without its cable isn't held up a minute)" sh -c '
-    grep -qx "timeout 15;" etc/dhcp/dhclient.conf && grep -qx "retry 10;" etc/dhcp/dhclient.conf'
+check "the DHCP client is dhcpcd (dhcpcd-base), not ISC's retired dhclient" sh -c '
+    [ -x usr/sbin/dhcpcd ] && [ ! -e sbin/dhclient ] && [ ! -e usr/sbin/dhclient ] &&
+        ! grep -qx "Package: isc-dhcp-client" var/lib/dpkg/status'
+check "dhcpcd: IPv4 only, no 169.254 address, never holds up the boot or gives up, keeps the hostname" sh -c '
+    for l in ipv4only noipv4ll background "timeout 0" "nohook hostname"; do
+        grep -qx "$l" etc/dhcpcd.conf || { echo "no \"$l\" in /etc/dhcpcd.conf"; exit 1; }
+    done'
+check "Ethernet's routes come before Wi-Fi's (metric 100 against 600)" sh -c '
+    grep -qx "    metric 100" etc/network/interfaces.d/eth0 && grep -qx "    metric 600" etc/network/interfaces.d/wlan0'
 check "Wi-Fi starts alongside Ethernet, not after networking.service (which waits for Ethernet's DHCP)" sh -c '
     ! grep -E "^(After|Requires|Wants)=.*networking" etc/systemd/system/applereplay-wifi.service'
 check "a pulled Ethernet cable's routes are skipped, so Wi-Fi takes over (ignore_routes_with_linkdown)" sh -c '

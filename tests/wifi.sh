@@ -100,13 +100,13 @@ check "a wifi.txt with a byte-order mark (Notepad's UTF-8 with BOM) still reads"
     printf '\357\273\277ssid=IEEE\r\npassword=password\r\n' > '$T/bom.txt'
     '$WIFI' parse '$T/bom.txt' | grep -qx '	psk=$IEEE_PSK'"
 
-# The splash waits 10 s for an address, or 30 when a Wi-Fi network is set
+# The splash waits 20 s for an address, or 30 when a Wi-Fi network is set
 # (from wifi.txt, in /run, or over SSH).
 splash_wait() {
     rm -rf "${T:?}/sw" && mkdir -p "$T/sw/run"
     SPLASH=$PROJECT/overlay/usr/local/sbin/applereplay-splash-end
     n=$(WIFI_RUN=$T/sw/run WIFI_SSHCONF=$T/sw/ssh.conf sh "$SPLASH" --wait-limit)
-    [ "$n" = 10 ] || { echo "no Wi-Fi: $n"; return 1; }
+    [ "$n" = 20 ] || { echo "no Wi-Fi: $n"; return 1; }
     : > "$T/sw/ssh.conf"
     n=$(WIFI_RUN=$T/sw/run WIFI_SSHCONF=$T/sw/ssh.conf sh "$SPLASH" --wait-limit)
     [ "$n" = 30 ] || { echo "set over SSH: $n"; return 1; }
@@ -114,4 +114,4 @@ splash_wait() {
     n=$(WIFI_RUN=$T/sw/run WIFI_SSHCONF=$T/sw/ssh.conf sh "$SPLASH" --wait-limit)
     [ "$n" = 30 ] || { echo "from wifi.txt (in /run): $n"; return 1; }
 }
-check "the boot splash waits 10 s for an address, 30 when a Wi-Fi network is set" splash_wait
+check "the boot splash waits 20 s for an address, 30 when a Wi-Fi network is set" splash_wait

@@ -138,6 +138,12 @@ Status: install ok installed
 Architecture: i386
 Version: 5.7-0.5~deb12u1
 
+Package: dhcpcd-base
+Status: install ok installed
+Architecture: i386
+Source: dhcpcd5
+Version: 9.4.1-24~deb12u5
+
 Package: diffutils
 Status: install ok installed
 Architecture: i386
@@ -273,12 +279,6 @@ Status: install ok installed
 Architecture: i386
 Source: iputils
 Version: 3:20221126-1+deb12u1
-
-Package: isc-dhcp-client
-Status: install ok installed
-Architecture: i386
-Source: isc-dhcp
-Version: 4.4.3-P1-2
 
 Package: iw
 Status: install ok installed
