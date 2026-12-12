@@ -13,7 +13,7 @@ tar -x -f "$PROJECT/out/rootfs.tar" -C "$T/root" --wildcards \
     ./usr/share/plymouth/themes/applereplay/BootLogo.png ./usr/lib/systemd/system-shutdown \
     './home/apple/.ssh/authorized_keys' './usr/local/bin/*' './usr/local/sbin/*' './usr/local/lib/totalreplay/*' \
     ./usr/bin/hda-verb ./usr/sbin/thd ./etc/triggerhappy ./etc/udev/rules.d './boot/vmlinuz-*' ./var/lib/dpkg/status \
-    ./etc/network ./etc/sysctl.d ./etc/dhcpcd.conf ./usr/sbin/dhcpcd ./usr/sbin/wpa_supplicant ./usr/sbin/iw ./usr/lib/firmware/b43 2>/dev/null
+    ./etc/network ./etc/sysctl.d ./etc/dhcpcd.conf ./usr/sbin/dhcpcd ./sbin/dhclient ./usr/sbin/dhclient ./usr/sbin/wpa_supplicant ./usr/sbin/iw ./usr/lib/firmware/b43 2>/dev/null
 R=$T/root
 
 # The image is only worth checking against the repo if it was built after

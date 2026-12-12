@@ -291,6 +291,16 @@ packages() {
     box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
     echo "Fixed vulnerabilities the box lacks now:"
     "$PROJECT/env/vuln-check" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
+    held_back=
+    if [ -n "$pending" ]; then
+        # A swap's new package may need its settings from overlay/ (1.0.2:
+        # dhcpcd.conf, Ethernet's metric): swap only once the box has them.
+        overlay_compare
+        if [ -s "$W/install" ] || [ -s "$W/removed" ]; then
+            held_back=$pending pending=
+            echo "packages: not swapping yet ($(echo "$held_back" | awk '{ printf "%s%s for %s", (NR > 1 ? ", " : ""), $1, $2 }')): the box's overlay differs from the repo; run tools/update-box overlay first"
+        fi
+    fi
     if [ -n "$pending" ]; then
         echo "packages: to swap (tools/package-swaps):"
         echo "$pending" | sed 's/^\([^ ]*\) \(.*\)/  \1 for \2/'
@@ -298,6 +308,7 @@ packages() {
     fi
     if [ "$n" -eq 0 ] && [ -z "$pending" ]; then
         echo "packages: up to date (nothing to upgrade but the held kernel)"
+        [ -z "$held_back" ] || echo "Not swapped yet: run tools/update-box overlay, then tools/update-box packages again"
         return 0
     fi
     if [ "$n" -gt 0 ]; then
@@ -337,7 +348,15 @@ packages() {
     if echo "$plan" | grep -q -E '^(libc6|libc-bin|systemd|libsystemd0|udev|dbus|openssh-server|libssl3|xserver-xorg-core|libsdl2-2.0-0) '; then
         echo "A reboot is advisable (libc, systemd, OpenSSH, OpenSSL, X or SDL was upgraded): ssh in and run sudo reboot"
     fi
-    [ -z "$pending" ] || echo "Reboot the box for the swapped packages to take over (the old ones keep running until then): ssh in and run sudo reboot"
+    if [ -n "$pending" ]; then
+        # The old package's programs keep running until a reboot, and an ifup
+        # or ifdown meanwhile (tools/update-box wifi) would start the new one
+        # beside them: reboot now.
+        echo "Rebooting $host so the swapped packages take over..."
+        reboot_box || die "$host didn't come back within ${UPDATE_BOX_REBOOT_WAIT:-300} s after the swap"
+        wait_running 180 "$host is back"
+    fi
+    [ -z "$held_back" ] || echo "Not swapped yet: run tools/update-box overlay, then tools/update-box packages again"
     echo "Upgraded $n packages$swapped on $host"
 }
 
@@ -396,22 +415,10 @@ overlay_manifest() {
     done
 }
 
-overlay() {
-    box true || die "can't reach $host"
-    box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
-    box 'cat > /tmp/update-box-overlay' < "$TOOLS/update-box-overlay"
-    box 'sudo install -m 755 /tmp/update-box-overlay /usr/local/lib/totalreplay/update-box-overlay && rm /tmp/update-box-overlay'
-    O=/usr/local/lib/totalreplay/update-box-overlay
-    if [ -n "$rollback_overlay" ]; then
-        P=/usr/local/lib/totalreplay/previous-overlay
-        upload_kernel_tool
-        box "if [ -f $P/etc/applereplay-release ]; then sudo $K release-merge $P/etc/applereplay-release '^OVERLAY_UPDATED='; fi"
-        out=$(box "sudo $O rollback" 2>&1) || { echo "$out" >&2; die "the rollback failed on the box"; }
-        echo "$out" | grep -v '^LATER ' | sed 's/^/  /' || true
-        run_later "$out"
-        box 'pgrep -x linapple-sdl2 >/dev/null' || wait_running
-        return 0
-    fi
+# overlay_compare: overlay/ against the box, into $W: install (changed or
+# missing on the box) and removed (gone from overlay/ since the box's
+# manifest), one path per line.
+overlay_compare() {
     W=$OUT/test/update-box-overlay
     rm -rf "$W" && mkdir -p "$W"
     overlay_manifest > "$W/manifest"
@@ -431,6 +438,25 @@ overlay() {
         : > "$W/removed"
         echo "(the box's image has no overlay manifest, so files deleted from overlay/ can't be found)"
     fi
+}
+
+overlay() {
+    box true || die "can't reach $host"
+    box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
+    box 'cat > /tmp/update-box-overlay' < "$TOOLS/update-box-overlay"
+    box 'sudo install -m 755 /tmp/update-box-overlay /usr/local/lib/totalreplay/update-box-overlay && rm /tmp/update-box-overlay'
+    O=/usr/local/lib/totalreplay/update-box-overlay
+    if [ -n "$rollback_overlay" ]; then
+        P=/usr/local/lib/totalreplay/previous-overlay
+        upload_kernel_tool
+        box "if [ -f $P/etc/applereplay-release ]; then sudo $K release-merge $P/etc/applereplay-release '^OVERLAY_UPDATED='; fi"
+        out=$(box "sudo $O rollback" 2>&1) || { echo "$out" >&2; die "the rollback failed on the box"; }
+        echo "$out" | grep -v '^LATER ' | sed 's/^/  /' || true
+        run_later "$out"
+        box 'pgrep -x linapple-sdl2 >/dev/null' || wait_running
+        return 0
+    fi
+    overlay_compare
     : > "$W/plan"
     while read -r p; do overlay_actions "$p" >> "$W/plan"; done < "$W/install"
     while read -r p; do [ -z "$p" ] || overlay_actions "$p" >> "$W/plan"; done < "$W/removed"
