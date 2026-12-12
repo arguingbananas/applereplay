@@ -11,7 +11,8 @@
 #                                      vulnerabilities it lacks fixes for
 #   tools/update-box packages [host]   upgrade the box's Debian packages,
 #                                      except the kernel (it boots the one in
-#                                      mach_kernel: see kernel below)
+#                                      mach_kernel: see kernel below), and
+#                                      make the swaps in tools/package-swaps
 #   tools/update-box overlay --check [host]
 #                                      which of overlay/'s files differ on the
 #                                      box, and what each change would need
@@ -245,8 +246,28 @@ run_later() {
 # and an update within the same ABI would replace the running kernel's
 # modules under it. Kernel fixes come with a rebuilt mach_kernel: ./build.sh,
 # ./mkimage.sh, then tools/update-box kernel.
+# tools/package-swaps as "OLD NEW" lines, refused whole unless every name is a
+# Debian package name, every NEW is in the recorded image and no OLD is.
+# UPDATE_BOX_SWAPS and UPDATE_BOX_STATUS change the two files for tests.
+swaps() {
+    f=${UPDATE_BOX_SWAPS:-$TOOLS/package-swaps}
+    st=${UPDATE_BOX_STATUS:-$PROJECT/docs/image-packages.status}
+    [ -f "$f" ] || return 0
+    grep -vE '^[[:space:]]*(#|$)' "$f" | while read -r old new extra; do
+        [ -n "$new" ] && [ -z "$extra" ] || die "$f: one OLD NEW pair per line, not: $old $new $extra"
+        for n in "$old" "$new"; do
+            echo "$n" | grep -qxE '[a-z0-9][a-z0-9+.-]*' || die "$f: not a Debian package name: $n"
+        done
+        grep -qx "Package: $new" "$st" || die "$f: $new isn't in the recorded image (docs/image-packages.status)"
+        ! grep -qx "Package: $old" "$st" || die "$f: $old is still in the recorded image (docs/image-packages.status)"
+        echo "$old $new"
+    done
+}
+SW=/usr/local/lib/totalreplay/update-box-swap
+
 packages() {
     mkdir -p "$OUT/test"   # for the box's package list, below
+    list=$(swaps) || exit 1
     box true || die "can't reach $host"
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
     echo "Fetching Debian's package lists on the box..."
@@ -256,29 +277,51 @@ packages() {
         [ -n "$k" ] || { echo "no installed kernel package found" >&2; exit 1; }
         sudo apt-mark hold $k >/dev/null; echo "kernel packages held: $(apt-mark showhold | tr "\n" " ")"' ||
         die "couldn't hold the kernel packages; not upgrading"
+    pending=
+    if [ -n "$list" ]; then
+        box 'cat > /tmp/update-box-swap' < "$TOOLS/update-box-swap" &&
+            box "sudo install -m 755 /tmp/update-box-swap $SW && rm /tmp/update-box-swap" ||
+            die "couldn't put update-box-swap on $host"
+        # shellcheck disable=SC2086  # names checked by swaps(): split on purpose
+        pending=$(box "$SW pending" $list) || die "couldn't check $host's packages for swaps"
+    fi
     sim=$(box 'apt-get -s upgrade --with-new-pkgs 2>&1') || { echo "$sim" | tail -5 >&2; die "apt couldn't work out the upgrade on $host"; }
     plan=$(echo "$sim" | sed -n 's/^Inst \([^ ]*\) .*(\([^ ]*\) .*/\1 \2/p')
     n=$(echo "$plan" | grep -c . || true)
     box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
     echo "Fixed vulnerabilities the box lacks now:"
     "$PROJECT/env/vuln-check" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
-    if [ "$n" -eq 0 ]; then
+    if [ -n "$pending" ]; then
+        echo "packages: to swap (tools/package-swaps):"
+        echo "$pending" | sed 's/^\([^ ]*\) \(.*\)/  \1 for \2/'
+        box "sudo $SW trust" || die "$host's apt doesn't trust only Debian's signed archive: not swapping"
+    fi
+    if [ "$n" -eq 0 ] && [ -z "$pending" ]; then
         echo "packages: up to date (nothing to upgrade but the held kernel)"
         return 0
     fi
-    echo "packages: $n to upgrade:"
-    echo "$plan" | sed 's/^/  /'
+    if [ "$n" -gt 0 ]; then
+        echo "packages: $n to upgrade:"
+        echo "$plan" | sed 's/^/  /'
+    fi
     [ -z "$check_only" ] || { echo "  -> tools/update-box packages"; return 0; }
+
+    if [ -n "$pending" ]; then
+        # shellcheck disable=SC2086  # names checked by swaps(): split on purpose
+        box "sudo $SW apply" $pending || die "the swap failed on $host (see above)"
+    fi
 
     echo "Upgrading (the game slows down while dpkg works)..."
     when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    swapped=
+    [ -z "$pending" ] || swapped=", swapped $(echo "$pending" | awk '{ printf "%s%s for %s", (NR > 1 ? ", " : ""), $1, $2 }')"
     box "set -eu
         sudo DEBIAN_FRONTEND=noninteractive apt-get -y -q -o Dpkg::Options::=--force-confold \
             upgrade --with-new-pkgs > /tmp/update-box-apt.log 2>&1 ||
             { tail -20 /tmp/update-box-apt.log >&2; exit 1; }
         sudo apt-get clean
         grep -v '^PACKAGES_UPDATED=' /etc/applereplay-release > /tmp/release-new
-        echo 'PACKAGES_UPDATED=\"$when: $n upgraded by tools/update-box\"' >> /tmp/release-new
+        echo 'PACKAGES_UPDATED=\"$when: $n upgraded$swapped by tools/update-box\"' >> /tmp/release-new
         sudo install -m 644 /tmp/release-new /etc/applereplay-release
         rm -f /tmp/release-new
         if ldd /usr/local/bin/linapple-sdl2 /usr/local/bin/linapple-sdl1 | grep 'not found'; then
@@ -294,7 +337,8 @@ packages() {
     if echo "$plan" | grep -q -E '^(libc6|libc-bin|systemd|libsystemd0|udev|dbus|openssh-server|libssl3|xserver-xorg-core|libsdl2-2.0-0) '; then
         echo "A reboot is advisable (libc, systemd, OpenSSH, OpenSSL, X or SDL was upgraded): ssh in and run sudo reboot"
     fi
-    echo "Upgraded $n packages on $host"
+    [ -z "$pending" ] || echo "Reboot the box for the swapped packages to take over (the old ones keep running until then): ssh in and run sudo reboot"
+    echo "Upgraded $n packages$swapped on $host"
 }
 
 # What a changed overlay file needs on a running box: "ACTION PATH" lines.

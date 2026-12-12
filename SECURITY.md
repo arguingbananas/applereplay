@@ -74,7 +74,11 @@ a hostile network or for people you don't trust near the box.
   rewrite the stick, or update the running box over SSH without losing its
   saves: `tools/update-box packages` for Debian's packages, and, since the box
   boots the kernel built into its `mach_kernel`, a rebuild followed by
-  `tools/update-box kernel` for the kernel's. `env/vuln-check` lists the known
-  vulnerabilities in your built image that Debian has already fixed.
+  `tools/update-box kernel` for the kernel's. When a release replaces one
+  Debian package with another (1.0.2: ISC's retired DHCP client for dhcpcd),
+  `tools/update-box packages` makes that swap too, and only with packages
+  from Debian's signed archive that the released image itself ships; it
+  refuses a box whose apt would accept anything else. `env/vuln-check` lists
+  the known vulnerabilities in your built image that Debian has already fixed.
 - **The emulator** runs as the unprivileged user `apple`, and is built without
   its FTP client, so it opens no network connections.

@@ -1,0 +1,10 @@
+# Debian packages a running box swaps for others (tools/update-box packages),
+# one "OLD NEW" pair per line: when the box has OLD, NEW is installed from
+# Debian's signed archive and OLD purged. NEW must be in the recorded image
+# (docs/image-packages.status) and OLD must not be: update-box refuses the
+# whole list otherwise, so a swap only brings a box what a new stick would.
+#
+# 1.0.2: ISC's retired dhclient for dhcpcd (docs/NOTES.md, DHCP). The box
+# needs tools/update-box overlay first (dhcpcd.conf, Ethernet's metric), and
+# a reboot after, when dhcpcd takes over from the running dhclient.
+isc-dhcp-client dhcpcd-base

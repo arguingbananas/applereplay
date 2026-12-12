@@ -489,3 +489,120 @@ box_key_cases() {
     return $rc
 }
 check "env/box-key passes a key without a passphrase, and a locked one only once ssh-agent holds it" box_key_cases
+
+# tools/package-swaps, checked on the build host before the box is touched: a
+# list naming anything but Debian packages the recorded image ships is refused
+# whole, and the fake box (which logs every call) must never hear of it.
+SWT=$SCRATCH/swaps
+mkdir -p "$SWT"
+cat > "$SWT/fake-ssh" <<'FAKE'
+#!/bin/sh
+echo "$*" >> "$SWT_LOG"
+FAKE
+chmod +x "$SWT/fake-ssh"
+printf 'Package: dhcpcd-base\nVersion: 1\n\nPackage: ifupdown\nVersion: 1\n' > "$SWT/status"
+swaps_refuse() {  # swaps_refuse LIST-LINE MESSAGE
+    printf '# a comment\n\n%s\n' "$1" > "$SWT/list"; : > "$SWT/log"
+    rc=0; SWT_LOG=$SWT/log UPDATE_BOX_SSH=$SWT/fake-ssh UPDATE_BOX_SWAPS=$SWT/list UPDATE_BOX_STATUS=$SWT/status \
+        UPDATE_BOX_OUT=$SWT/out "$U" packages --check fake-box > "$SWT/out.txt" 2>&1 || rc=$?
+    [ $rc = 1 ] && grep -qF "$2" "$SWT/out.txt" && [ ! -s "$SWT/log" ] ||
+        { echo "for \"$1\": exit $rc, box calls: $(wc -l < "$SWT/log")"; cat "$SWT/out.txt"; return 1; }
+}
+swaps_list_checks() {
+    swaps_refuse 'isc-dhcp-client ../evil.deb' 'not a Debian package name: ../evil.deb' &&
+        swaps_refuse 'isc-dhcp-client http://example.org/x.deb' 'not a Debian package name' &&
+        swaps_refuse '-oAPT::Get::AllowUnauthenticated=1 dhcpcd-base' 'not a Debian package name' &&
+        swaps_refuse 'isc-dhcp-client Dhcpcd-base' 'not a Debian package name: Dhcpcd-base' &&
+        swaps_refuse 'isc-dhcp-client evil-dhcp' "evil-dhcp isn't in the recorded image" &&
+        swaps_refuse 'ifupdown dhcpcd-base' 'ifupdown is still in the recorded image' &&
+        swaps_refuse 'isc-dhcp-client dhcpcd-base extra' 'one OLD NEW pair per line' &&
+        swaps_refuse 'isc-dhcp-client' 'one OLD NEW pair per line'
+}
+check "update-box packages refuses a swap list with anything but Debian package names the recorded image ships, before reaching the box" swaps_list_checks
+check "the repo's tools/package-swaps passes those checks" sh -c "
+    grep -vE '^[[:space:]]*(#|\$)' '$PROJECT/tools/package-swaps' | while read -r old new; do
+        grep -qx \"Package: \$new\" '$PROJECT/docs/image-packages.status' && ! grep -qx \"Package: \$old\" '$PROJECT/docs/image-packages.status' || exit 1
+    done"
+
+# tools/update-box-swap on the box, with fake apt-config, apt-get, dpkg and
+# dpkg-query: a package is installed when $SWT/inst/NAME exists.
+SB=$PROJECT/tools/update-box-swap
+mkdir -p "$SWT/bin"
+cat > "$SWT/bin/apt-config" <<'EOF'
+#!/bin/sh
+printf 'APT "";\nAcquire::AllowInsecureRepositories "0";\n%s\n' "${FAKE_APTCONF:-}"
+EOF
+cat > "$SWT/bin/dpkg-query" <<'EOF'
+#!/bin/sh
+eval "p=\${$#}"
+[ -e "$SWT/inst/$p" ] && printf 'install ok installed' || printf 'unknown ok not-installed'
+EOF
+cat > "$SWT/bin/dpkg" <<'EOF'
+#!/bin/sh
+case $1 in
+-S) echo "${FAKE_KEYOWNER:-debian-archive-keyring}: $2" ;;
+--verify) case $2 in debian-archive-keyring) printf '%s' "${FAKE_KEYVERIFY:-}" ;; *) printf '%s' "${FAKE_VERIFY:-}" ;; esac ;;
+esac
+EOF
+cat > "$SWT/bin/apt-get" <<'EOF'
+#!/bin/sh
+echo "apt-get $*" >> "$SWT_LOG"
+eval "p=\${$#}"
+case "$*" in
+'-s purge '*) echo "Purg $p [1]"; [ -z "${FAKE_ALSO:-}" ] || echo "Remv $FAKE_ALSO [1]" ;;
+*' install '*) [ "${APT_FAIL:-}" != install ] || { echo "E: broken (test)"; exit 100; }; : > "$SWT/inst/$p" ;;
+*' purge '*) rm -f "$SWT/inst/$p" ;;
+esac
+EOF
+chmod +x "$SWT/bin/"*
+swfresh() {  # a box with isc-dhcp-client, Debian's sources and keys
+    rm -rf "${SWT:?}/inst" "${SWT:?}/etc" && mkdir -p "$SWT/inst" "$SWT/etc/sources.list.d" "$SWT/etc/trusted.gpg.d"
+    : > "$SWT/inst/isc-dhcp-client"; : > "$SWT/log"
+    printf '# a comment\ndeb http://deb.debian.org/debian bookworm main\ndeb http://security.debian.org/debian-security bookworm-security main\n' > "$SWT/etc/sources.list"
+    : > "$SWT/etc/trusted.gpg.d/debian-archive-bookworm-stable.asc"
+}
+swrun() { export SWT; SWT_LOG=$SWT/log APT_ETC=$SWT/etc PATH=$SWT/bin:$PATH "$SB" "$@"; }
+swap_trust_checks() {
+    swfresh && swrun trust || { echo "Debian's own setup refused"; return 1; }
+    for bad in 'deb [trusted=yes] http://deb.debian.org/debian bookworm main' \
+        'deb [signed-by=/tmp/k.gpg] http://deb.debian.org/debian bookworm main' \
+        'deb http://evil.example.org/debian bookworm main' \
+        'deb https://deb.debian.org.evil.example/debian bookworm main'; do
+        swfresh && echo "$bad" > "$SWT/etc/sources.list.d/x.list"
+        ! swrun trust 2>/dev/null || { echo "accepted: $bad"; return 1; }
+    done
+    swfresh && printf 'Types: deb\nURIs: http://deb.debian.org/debian\nTrusted: yes\n' > "$SWT/etc/sources.list.d/x.sources"
+    ! swrun trust 2>/dev/null || { echo "accepted a deb822 Trusted: yes"; return 1; }
+    swfresh && : > "$SWT/etc/trusted.gpg" && ! swrun trust 2>/dev/null || { echo "accepted /etc/apt/trusted.gpg"; return 1; }
+    swfresh && ! FAKE_KEYOWNER=evil-keys swrun trust 2>/dev/null || { echo "accepted a key from another package"; return 1; }
+    swfresh && ! FAKE_KEYVERIFY='??5?????? /etc/apt/trusted.gpg.d/x.asc' swrun trust 2>/dev/null || { echo "accepted a changed keyring"; return 1; }
+    swfresh && ! FAKE_APTCONF='APT::Get::AllowUnauthenticated "true";' swrun trust 2>/dev/null || { echo "accepted AllowUnauthenticated"; return 1; }
+    swfresh && ! FAKE_APTCONF='Acquire::AllowInsecureRepositories "1";' swrun trust 2>/dev/null || { echo "accepted AllowInsecureRepositories"; return 1; }
+}
+check "update-box-swap trusts only Debian's mirrors and keys, with apt's signature checks on" swap_trust_checks
+swap_apply_checks() {
+    swfresh && swrun apply isc-dhcp-client dhcpcd-base > "$SWT/apply.txt" 2>&1 || { cat "$SWT/apply.txt"; return 1; }
+    [ -e "$SWT/inst/dhcpcd-base" ] && [ ! -e "$SWT/inst/isc-dhcp-client" ] || { echo "not swapped"; cat "$SWT/log"; return 1; }
+    grep -n ' install dhcpcd-base' "$SWT/log" | grep -q AllowUnauthenticated=false || { echo "install without forced signature checks"; return 1; }
+    [ "$(grep -n -e ' install ' -e ' -q purge ' "$SWT/log" | cut -d: -f1 | tr '\n' ' ')" = "2 3 " ] || { echo "not install, then purge:"; cat "$SWT/log"; return 1; }
+    # A failed install, or files that don't match, leave the old client.
+    swfresh && ! APT_FAIL=install swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && [ -e "$SWT/inst/isc-dhcp-client" ] ||
+        { echo "old purged after a failed install"; return 1; }
+    swfresh && ! FAKE_VERIFY='??5?????? /usr/sbin/dhcpcd' swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
+        [ -e "$SWT/inst/isc-dhcp-client" ] || { echo "old purged though the new package's files don't match"; return 1; }
+    # Our own dhcpcd.conf in place of Debian's is fine.
+    swfresh && FAKE_VERIFY='??5?????? c /etc/dhcpcd.conf' swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 ||
+        { echo "refused over a changed config file"; return 1; }
+    # A purge that would take another package along is refused before anything changes.
+    swfresh && ! FAKE_ALSO=ifupdown swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
+        ! grep -q ' install ' "$SWT/log" || { echo "went ahead though the purge would remove ifupdown"; return 1; }
+    # apply checks apt's trust itself, before anything changes.
+    swfresh && echo 'deb [trusted=yes] http://deb.debian.org/debian bookworm main' > "$SWT/etc/sources.list.d/x.list" &&
+        ! swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && ! grep -q ' install ' "$SWT/log" ||
+        { echo "apply went ahead with an untrusted source"; return 1; }
+    # A name that isn't one, and a box without the old package.
+    swfresh && ! swrun apply isc-dhcp-client ../x.deb > /dev/null 2>&1 && [ ! -s "$SWT/log" ] || { echo "took ../x.deb"; return 1; }
+    swfresh && rm "$SWT/inst/isc-dhcp-client" && swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && [ ! -s "$SWT/log" ] ||
+        { echo "acted on a box without the old package"; return 1; }
+}
+check "update-box-swap installs the new package with signatures checked, verifies it, then purges the old; any failure keeps the old" swap_apply_checks
