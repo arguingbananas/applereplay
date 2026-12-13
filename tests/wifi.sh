@@ -115,3 +115,19 @@ splash_wait() {
     [ "$n" = 30 ] || { echo "from wifi.txt (in /run): $n"; return 1; }
 }
 check "the boot splash waits 20 s for an address, 30 when a Wi-Fi network is set" splash_wait
+# ...and a Wi-Fi network chosen after the wait has begun (a wifi.txt read
+# while the splash already waits) still gets the 30 s: with fake sleep (it
+# counts, and writes the Wi-Fi config at the 5th second), hostname (no
+# address) and plymouth.
+splash_late_wifi() {
+    rm -rf "${T:?}/sl" && mkdir -p "$T/sl/run" "$T/sl/bin"
+    printf '#!/bin/sh\necho x >> "$SL/sleeps"\n[ "$(grep -c . "$SL/sleeps")" -ne 5 ] || : > "$SL/run/wpa_supplicant.conf"\n' > "$T/sl/bin/sleep"
+    printf '#!/bin/sh\necho\n' > "$T/sl/bin/hostname"
+    printf '#!/bin/sh\nexit 0\n' > "$T/sl/bin/plymouth"
+    chmod +x "$T/sl/bin/"*
+    SL=$T/sl WIFI_RUN=$T/sl/run WIFI_SSHCONF=$T/sl/ssh.conf PATH=$T/sl/bin:$PATH \
+        sh "$PROJECT/overlay/usr/local/sbin/applereplay-splash-end" > /dev/null 2>&1
+    n=$(grep -c . "$T/sl/sleeps")
+    [ "$n" = 30 ] || { echo "waited $n s with Wi-Fi chosen 5 s in, not 30"; return 1; }
+}
+check "the boot splash waits 30 s when the Wi-Fi network is chosen after its wait began" splash_late_wifi

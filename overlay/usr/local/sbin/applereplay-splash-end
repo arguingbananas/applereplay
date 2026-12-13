@@ -16,7 +16,10 @@ ipv4() { hostname -I | tr ' ' '\n' | grep -m1 -E '^[0-9]{1,3}([.][0-9]{1,3}){3}$
 # The wait ends as soon as an address is there: dhcpcd asks in the background
 # and has Ethernet's about 8 s in (5 s of it checking by ARP that no other
 # device has the address), so 20 leaves room; only a boot with no address at
-# all waits the whole time.
+# all waits the whole time. Asked again every second: applereplay-wifi isn't
+# ordered before this, and with dhcpcd networking.service is done at once, so
+# a network from wifi.txt (the boot partition mounted and read first) can be
+# chosen only after the wait has begun.
 wait_limit() {
     if [ -f "${WIFI_RUN:-/run/applereplay-wifi}/wpa_supplicant.conf" ] ||
         [ -f "${WIFI_SSHCONF:-/etc/wpa_supplicant/applereplay-wlan0.conf}" ]; then
@@ -27,9 +30,8 @@ wait_limit() {
 }
 [ "${1:-}" = --ipv4 ] && { ipv4; exit 0; }         # tests: what would be shown
 [ "${1:-}" = --wait-limit ] && { wait_limit; exit 0; }   # tests: how long it waits
-limit=$(wait_limit)
 i=0
-while [ $i -lt "$limit" ] && [ -z "$(ipv4)" ]; do sleep 1; i=$((i + 1)); done
+while [ $i -lt "$(wait_limit)" ] && [ -z "$(ipv4)" ]; do sleep 1; i=$((i + 1)); done
 ip=$(ipv4)
 if [ -n "$ip" ] && plymouth display-message --text="IP $ip"; then
     : > /run/totalreplay/address-shown
