@@ -558,12 +558,12 @@ esac
 EOF
 chmod +x "$SWT/bin/"*
 swfresh() {  # a box with isc-dhcp-client, Debian's sources and keys
-    rm -rf "${SWT:?}/inst" "${SWT:?}/etc" && mkdir -p "$SWT/inst" "$SWT/etc/sources.list.d" "$SWT/etc/trusted.gpg.d"
+    rm -rf "${SWT:?}/inst" "${SWT:?}/etc" "${SWT:?}/mark" && mkdir -p "$SWT/inst" "$SWT/etc/sources.list.d" "$SWT/etc/trusted.gpg.d"
     : > "$SWT/inst/isc-dhcp-client"; : > "$SWT/log"
     printf '# a comment\ndeb http://deb.debian.org/debian bookworm main\ndeb http://security.debian.org/debian-security bookworm-security main\n' > "$SWT/etc/sources.list"
     : > "$SWT/etc/trusted.gpg.d/debian-archive-bookworm-stable.asc"
 }
-swrun() { export SWT; SWT_LOG=$SWT/log APT_ETC=$SWT/etc PATH=$SWT/bin:$PATH "$SB" "$@"; }
+swrun() { export SWT; SWT_LOG=$SWT/log APT_ETC=$SWT/etc SWAP_MARK=$SWT/mark PATH=$SWT/bin:$PATH "$SB" "$@"; }
 swap_trust_checks() {
     swfresh && swrun trust || { echo "Debian's own setup refused"; return 1; }
     for bad in 'deb [trusted=yes] http://deb.debian.org/debian bookworm main' \
@@ -619,3 +619,41 @@ swap_apply_checks() {
         { echo "acted on a box without the old package"; return 1; }
 }
 check "update-box-swap installs the new package with signatures checked, verifies it, then purges the old; any failure keeps the old" swap_apply_checks
+swap_mark_checks() {
+    # The reboot mark: left just before the purge, so it's there after a swap,
+    # and not after one that failed before touching the old package.
+    swfresh && ! swrun owed && swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && swrun owed ||
+        { echo "no reboot mark after a swap"; return 1; }
+    swfresh && ! APT_FAIL=install swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && ! swrun owed ||
+        { echo "a reboot mark after a swap that never purged the old package"; return 1; }
+}
+check "update-box-swap marks a swap as needing a reboot until the box boots again" swap_mark_checks
+
+# update-box packages against a fake box with nothing to upgrade or swap: a
+# reboot mark left by an earlier swap (a run that failed after it) gets the box
+# rebooted, and without the mark nothing is.
+cat > "$SWT/fake-box" <<'FAKE'
+#!/bin/sh
+shift
+case "$*" in
+*boot_id*) if [ -e "$FB/rebooted" ]; then echo new-boot; else echo old-boot; fi ;;
+*'systemctl reboot'*) : > "$FB/rebooted" ;;
+*'test -e /run/update-box-reboot-needed'*) [ -n "${FAKE_OWED:-}" ] && [ ! -e "$FB/rebooted" ] ;;
+*'apt-mark hold'*) echo "kernel packages held: linux-image-686-pae" ;;
+*'cat > '*) cat > /dev/null ;;
+*' pending '*|*'apt-get -s upgrade'*|*'cat /var/lib/dpkg/status'*) ;;
+*) ;;
+esac
+FAKE
+chmod +x "$SWT/fake-box"
+owed_reboot() {  # owed_reboot OWED: run packages; print whether the box rebooted
+    rm -rf "${SWT:?}/fb" && mkdir -p "$SWT/fb"
+    FB=$SWT/fb FAKE_OWED=$1 UPDATE_BOX_SSH=$SWT/fake-box UPDATE_BOX_OUT=$SWT/out UPDATE_BOX_VULN=true \
+        UPDATE_BOX_POLL=0.05 "$U" packages fake-box > "$SWT/owed.txt" 2>&1 || { cat "$SWT/owed.txt"; return 1; }
+    [ -e "$SWT/fb/rebooted" ] && echo rebooted || echo not
+}
+owed_checks() {
+    [ "$(owed_reboot 1)" = rebooted ] || { echo "a swap's owed reboot never came:"; cat "$SWT/owed.txt"; return 1; }
+    [ "$(owed_reboot '')" = not ] || { echo "rebooted with no swap owed:"; cat "$SWT/owed.txt"; return 1; }
+}
+check "update-box packages reboots a box whose earlier swap never got its reboot, and only then" owed_checks

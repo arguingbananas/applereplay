@@ -8,6 +8,9 @@
 #   update-box-swap apply OLD NEW [OLD NEW...]
 #                             for each pending pair: NEW from Debian's archive,
 #                             its files checked, then OLD purged
+#   update-box-swap owed      exit 0 when a swap has happened since this boot
+#                             (OLD's programs may still be running): the box
+#                             needs the reboot update-box gives it
 # A swap can only bring in what Debian signed: apt checks every package
 # against the signed Release files, and "trust" first makes sure nothing has
 # loosened that (unsigned or insecure sources, keys other than Debian's own,
@@ -15,9 +18,13 @@
 # checked that each NEW is in the recorded image and each OLD isn't.
 # OLD goes only once NEW is installed and checked, so a failure never leaves
 # the box without either; and only if purging it removes nothing else.
-# APT_ETC (default /etc/apt) can be changed for tests.
+# Just before OLD is purged it leaves a mark in /run, which lasts exactly until
+# the next boot: update-box reboots whenever it finds it, so a run that fails
+# after the swap, or is cut off, still gets its reboot from the next run.
+# APT_ETC (default /etc/apt) and SWAP_MARK can be changed for tests.
 set -u
 APT_ETC=${APT_ETC:-/etc/apt}
+SWAP_MARK=${SWAP_MARK:-/run/update-box-reboot-needed}
 die() { echo "update-box-swap: $*" >&2; exit 1; }
 name_ok() { echo "$1" | grep -qxE '[a-z0-9][a-z0-9+.-]*'; }
 installed() { [ "$(dpkg-query -W -f '${Status}' "$1" 2>/dev/null)" = "install ok installed" ]; }
@@ -82,6 +89,7 @@ swap() {
     verify=$(dpkg --verify "$new") || die "couldn't verify $new; $old left installed"
     changed=$(echo "$verify" | grep -v ' c /' || true)
     [ -z "$changed" ] || die "$new's files don't match its package: $changed; $old left installed"
+    : > "$SWAP_MARK" || die "couldn't write $SWAP_MARK; $old left installed"
     echo "Purging $old..."
     DEBIAN_FRONTEND=noninteractive apt-get -y -q purge "$old" || die "$new is installed but $old couldn't be purged"
     echo "swapped $old for $new"
@@ -91,5 +99,6 @@ case ${1:-} in
 trust) trust ;;
 pending) shift; pairs pending "$@" ;;
 apply) shift; trust; pairs apply "$@" ;;
+owed) [ -e "$SWAP_MARK" ] ;;
 *) sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac
