@@ -21,10 +21,17 @@
 # Just before OLD is purged it leaves a mark in /run, which lasts exactly until
 # the next boot: update-box reboots whenever it finds it, so a run that fails
 # after the swap, or is cut off, still gets its reboot from the next run.
-# APT_ETC (default /etc/apt) and SWAP_MARK can be changed for tests.
+# Purging OLD deletes its config files, and the overlay may ship one of them
+# (1.0.2: /etc/dhcp/dhclient.conf, kept for one release after dhclient went):
+# such a file is kept across the purge, but only while it is exactly the
+# overlay's, as the box's manifest of overlay files records it, so a box
+# matches the repo after a swap as before it.
+# APT_ETC (default /etc/apt), SWAP_MARK and OVERLAY_MANIFEST can be changed
+# for tests.
 set -u
 APT_ETC=${APT_ETC:-/etc/apt}
 SWAP_MARK=${SWAP_MARK:-/run/update-box-reboot-needed}
+OVERLAY_MANIFEST=${OVERLAY_MANIFEST:-/usr/local/lib/totalreplay/overlay.sha256}
 die() { echo "update-box-swap: $*" >&2; exit 1; }
 name_ok() { echo "$1" | grep -qxE '[a-z0-9][a-z0-9+.-]*'; }
 installed() { [ "$(dpkg-query -W -f '${Status}' "$1" 2>/dev/null)" = "install ok installed" ]; }
@@ -89,9 +96,24 @@ swap() {
     verify=$(dpkg --verify "$new") || die "couldn't verify $new; $old left installed"
     changed=$(echo "$verify" | grep -v ' c /' || true)
     [ -z "$changed" ] || die "$new's files don't match its package: $changed; $old left installed"
+    # OLD's config files that are the overlay's, unchanged: kept aside.
+    keep=$(mktemp -d) || die "couldn't make a temporary directory; $old left installed"
+    kept=
+    for c in $(dpkg-query -W -f '${Conffiles}\n' "$old" | awk '{ print $1 }'); do
+        [ -f "$c" ] && [ -f "$OVERLAY_MANIFEST" ] || continue
+        sum=$(awk -v p="$c" '$2 == p { print $1 }' "$OVERLAY_MANIFEST")
+        [ -n "$sum" ] && [ "$(sha256sum < "$c" | cut -d' ' -f1)" = "$sum" ] || continue
+        mkdir -p "$keep$(dirname "$c")" && cp -p "$c" "$keep$c" || die "couldn't keep $c aside; $old left installed"
+        kept="$kept $c"
+    done
     : > "$SWAP_MARK" || die "couldn't write $SWAP_MARK; $old left installed"
     echo "Purging $old..."
     DEBIAN_FRONTEND=noninteractive apt-get -y -q purge "$old" || die "$new is installed but $old couldn't be purged"
+    for c in $kept; do
+        mkdir -p "$(dirname "$c")" && cp -p "$keep$c" "$c" || die "$old purged, but its overlay file $c couldn't be put back (run tools/update-box overlay)"
+        echo "kept the overlay's $c"
+    done
+    rm -rf "$keep"
     echo "swapped $old for $new"
 }
 
