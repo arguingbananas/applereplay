@@ -285,12 +285,19 @@ packages() {
         # shellcheck disable=SC2086  # names checked by swaps(): split on purpose
         pending=$(box "$SW pending" $list) || die "couldn't check $host's packages for swaps"
     fi
+    # A swap since the box's last boot whose reboot never came (a run that
+    # failed or was cut off after it): update-box-swap's mark in /run says so.
+    owed=
+    if box 'test -e /run/update-box-reboot-needed'; then
+        owed=1
+        echo "packages: a swap since $host's last boot still needs its reboot"
+    fi
     sim=$(box 'apt-get -s upgrade --with-new-pkgs 2>&1') || { echo "$sim" | tail -5 >&2; die "apt couldn't work out the upgrade on $host"; }
     plan=$(echo "$sim" | sed -n 's/^Inst \([^ ]*\) .*(\([^ ]*\) .*/\1 \2/p')
     n=$(echo "$plan" | grep -c . || true)
     box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
     echo "Fixed vulnerabilities the box lacks now:"
-    "$PROJECT/env/vuln-check" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
+    "${UPDATE_BOX_VULN:-$PROJECT/env/vuln-check}" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
     held_back=
     if [ -n "$pending" ]; then
         # A swap's new package may need its settings from overlay/ (1.0.2:
@@ -307,6 +314,13 @@ packages() {
         box "sudo $SW trust" || die "$host's apt doesn't trust only Debian's signed archive: not swapping"
     fi
     if [ "$n" -eq 0 ] && [ -z "$pending" ]; then
+        if [ -n "$owed" ]; then
+            [ -z "$check_only" ] || { echo "  -> tools/update-box packages (reboots the box)"; return 0; }
+            echo "Rebooting $host so the swapped packages take over..."
+            reboot_box || die "$host didn't come back within ${UPDATE_BOX_REBOOT_WAIT:-300} s"
+            wait_running 180 "$host is back"
+            return 0
+        fi
         echo "packages: up to date (nothing to upgrade but the held kernel)"
         [ -z "$held_back" ] || echo "Not swapped yet: run tools/update-box overlay, then tools/update-box packages again"
         return 0
@@ -319,7 +333,9 @@ packages() {
 
     if [ -n "$pending" ]; then
         # shellcheck disable=SC2086  # names checked by swaps(): split on purpose
-        box "sudo $SW apply" $pending || die "the swap failed on $host (see above)"
+        box "sudo $SW apply" $pending ||
+            die "the swap failed on $host (see above); run tools/update-box packages again: it reboots the box if the old package went"
+        owed=1
     fi
 
     echo "Upgrading (the game slows down while dpkg works)..."
@@ -338,17 +354,18 @@ packages() {
         if ldd /usr/local/bin/linapple-sdl2 /usr/local/bin/linapple-sdl1 | grep 'not found'; then
             echo 'linapple is missing libraries after the upgrade' >&2; exit 1
         fi
-        sudo pkill -x linapple-sdl2 || true"
+        sudo pkill -x linapple-sdl2 || true" ||
+        die "the upgrade failed on $host (see above)${owed:+; the swap is done: run tools/update-box packages again, which reboots the box}"
     wait_running
     box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
     echo "Fixed vulnerabilities the box still lacks:"
-    "$PROJECT/env/vuln-check" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
+    "${UPDATE_BOX_VULN:-$PROJECT/env/vuln-check}" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
     # Running programs keep the old libraries until they restart; the kiosk
     # has, but X, systemd and the services only do at the next boot.
     if echo "$plan" | grep -q -E '^(libc6|libc-bin|systemd|libsystemd0|udev|dbus|openssh-server|libssl3|xserver-xorg-core|libsdl2-2.0-0) '; then
         echo "A reboot is advisable (libc, systemd, OpenSSH, OpenSSL, X or SDL was upgraded): ssh in and run sudo reboot"
     fi
-    if [ -n "$pending" ]; then
+    if [ -n "$owed" ]; then
         # The old package's programs keep running until a reboot, and an ifup
         # or ifdown meanwhile (tools/update-box wifi) would start the new one
         # beside them: reboot now.
