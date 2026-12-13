@@ -5,9 +5,11 @@
 #                             archive, else say why and exit 1
 #   update-box-swap pending OLD NEW [OLD NEW...]
 #                             the pairs ("OLD NEW") whose OLD is installed
-#   update-box-swap apply OLD NEW [OLD NEW...]
-#                             for each pending pair: NEW from Debian's archive,
-#                             its files checked, then OLD purged
+#   update-box-swap apply --image FILE OLD NEW [OLD NEW...]
+#                             for each pending pair: NEW from Debian's archive
+#                             (with nothing FILE, the recorded image's package
+#                             names one per line, doesn't list), its files
+#                             checked, then OLD purged
 #   update-box-swap owed      exit 0 when a swap has happened since this boot
 #                             (OLD's programs may still be running): the box
 #                             needs the reboot update-box gives it
@@ -98,6 +100,12 @@ swap() {
     # Purging OLD must take nothing else with it (a package that depends on it).
     removes=$(apt-get -s purge "$old" | sed -n 's/^\(Purg\|Remv\) \([^ ]*\).*/\2/p' | sort -u | tr '\n' ' ')
     [ "$removes" = "$old " ] || die "purging $old would also remove: $removes; not swapping"
+    # Installing NEW must bring in only what a new stick has.
+    brings=$(apt-get -s -q --no-install-recommends install "$new" | sed -n 's/^Inst \([^ ]*\) .*/\1/p')
+    [ -n "$brings" ] || die "apt wouldn't install $new; not swapping"
+    for b in $brings; do
+        grep -qxF "$b" "$IMAGE" || die "installing $new would bring in $b, which the recorded image doesn't have; not swapping"
+    done
     echo "Installing $new from Debian's archive..."
     DEBIAN_FRONTEND=noninteractive apt-get -y -q --no-install-recommends \
         -o Acquire::AllowInsecureRepositories=false \
@@ -134,7 +142,11 @@ swap() {
 case ${1:-} in
 trust) trust ;;
 pending) shift; pairs pending "$@" ;;
-apply) shift; trust; pairs apply "$@" ;;
+apply)
+    shift
+    [ "${1:-}" = --image ] && [ -s "${2:-}" ] || die "apply needs --image FILE, the recorded image's package names"
+    IMAGE=$2; shift 2
+    trust; pairs apply "$@" ;;
 owed) [ -e "$SWAP_MARK" ] ;;
 *) sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac

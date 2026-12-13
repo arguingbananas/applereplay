@@ -514,6 +514,7 @@ swaps_list_checks() {
         swaps_refuse '-oAPT::Get::AllowUnauthenticated=1 dhcpcd-base' 'not a Debian package name' &&
         swaps_refuse 'isc-dhcp-client Dhcpcd-base' 'not a Debian package name: Dhcpcd-base' &&
         swaps_refuse 'isc-dhcp-client evil-dhcp' "evil-dhcp isn't in the recorded image" &&
+        swaps_refuse 'isc-dhcp-client dhcpcd.base' "dhcpcd.base isn't in the recorded image" &&
         swaps_refuse 'ifupdown dhcpcd-base' 'ifupdown is still in the recorded image' &&
         swaps_refuse 'isc-dhcp-client dhcpcd-base extra' 'one OLD NEW pair per line' &&
         swaps_refuse 'isc-dhcp-client' 'one OLD NEW pair per line'
@@ -521,7 +522,7 @@ swaps_list_checks() {
 check "update-box packages refuses a swap list with anything but Debian package names the recorded image ships, before reaching the box" swaps_list_checks
 check "the repo's tools/package-swaps passes those checks" sh -c "
     grep -vE '^[[:space:]]*(#|\$)' '$PROJECT/tools/package-swaps' | while read -r old new; do
-        grep -qx \"Package: \$new\" '$PROJECT/docs/image-packages.status' && ! grep -qx \"Package: \$old\" '$PROJECT/docs/image-packages.status' || exit 1
+        grep -qxF \"Package: \$new\" '$PROJECT/docs/image-packages.status' && ! grep -qxF \"Package: \$old\" '$PROJECT/docs/image-packages.status' || exit 1
     done"
 
 # tools/update-box-swap on the box, with fake apt-config, apt-get, dpkg and
@@ -553,6 +554,7 @@ echo "apt-get $*" >> "$SWT_LOG"
 eval "p=\${$#}"
 case "$*" in
 '-s purge '*) echo "Purg $p [1]"; [ -z "${FAKE_ALSO:-}" ] || echo "Remv $FAKE_ALSO [1]" ;;
+'-s -q --no-install-recommends install '*) echo "Inst $p (1 Debian:12/stable [i386])"; [ -z "${FAKE_DEPS:-}" ] || echo "Inst $FAKE_DEPS (1 Debian:12/stable [i386])" ;;
 *' install '*) [ "${APT_FAIL:-}" != install ] || { echo "E: broken (test)"; exit 100; }; : > "$SWT/inst/$p" ;;
 *' purge '*) rm -f "$SWT/inst/$p"; [ -z "${FAKE_CONFFILES:-}" ] || rm -f $(echo "$FAKE_CONFFILES" | awk '{ print $1 }') ;;
 esac
@@ -560,7 +562,7 @@ EOF
 chmod +x "$SWT/bin/"*
 swfresh() {  # a box with isc-dhcp-client, Debian's sources and keys
     rm -rf "${SWT:?}/inst" "${SWT:?}/etc" "${SWT:?}/mark" && mkdir -p "$SWT/inst" "$SWT/etc/sources.list.d" "$SWT/etc/trusted.gpg.d"
-    : > "$SWT/inst/isc-dhcp-client"; : > "$SWT/log"
+    : > "$SWT/inst/isc-dhcp-client"; : > "$SWT/log"; printf 'dhcpcd-base\nlibc6\n' > "$SWT/image"
     printf '# a comment\ndeb http://deb.debian.org/debian bookworm main\ndeb http://security.debian.org/debian-security bookworm-security main\n' > "$SWT/etc/sources.list"
     : > "$SWT/etc/trusted.gpg.d/debian-archive-bookworm-stable.asc"
 }
@@ -609,41 +611,53 @@ Dir::Etc::trustedparts "trusted.gpg.d";' swrun trust 2>/dev/null || { echo "refu
 }
 check "update-box-swap trusts only Debian's mirrors and keys, with apt's signature checks on" swap_trust_checks
 swap_apply_checks() {
-    swfresh && swrun apply isc-dhcp-client dhcpcd-base > "$SWT/apply.txt" 2>&1 || { cat "$SWT/apply.txt"; return 1; }
+    swfresh && swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > "$SWT/apply.txt" 2>&1 || { cat "$SWT/apply.txt"; return 1; }
     [ -e "$SWT/inst/dhcpcd-base" ] && [ ! -e "$SWT/inst/isc-dhcp-client" ] || { echo "not swapped"; cat "$SWT/log"; return 1; }
     grep -n ' install dhcpcd-base' "$SWT/log" | grep -q AllowUnauthenticated=false || { echo "install without forced signature checks"; return 1; }
-    [ "$(grep -n -e ' install ' -e ' -q purge ' "$SWT/log" | cut -d: -f1 | tr '\n' ' ')" = "2 3 " ] || { echo "not install, then purge:"; cat "$SWT/log"; return 1; }
+    [ "$(grep -n -e ' install ' -e ' -q purge ' "$SWT/log" | grep -v ' -s ' | cut -d: -f1 | tr '\n' ' ')" = "3 4 " ] || { echo "not install, then purge:"; cat "$SWT/log"; return 1; }
     # A failed install, or files that don't match, leave the old client.
-    swfresh && ! APT_FAIL=install swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && [ -e "$SWT/inst/isc-dhcp-client" ] ||
+    swfresh && ! APT_FAIL=install swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && [ -e "$SWT/inst/isc-dhcp-client" ] ||
         { echo "old purged after a failed install"; return 1; }
-    swfresh && ! FAKE_VERIFY='??5?????? /usr/sbin/dhcpcd' swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
+    swfresh && ! FAKE_VERIFY='??5?????? /usr/sbin/dhcpcd' swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
         [ -e "$SWT/inst/isc-dhcp-client" ] || { echo "old purged though the new package's files don't match"; return 1; }
-    swfresh && ! FAKE_VERIFY_FAIL=dhcpcd-base swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
+    swfresh && ! FAKE_VERIFY_FAIL=dhcpcd-base swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
         [ -e "$SWT/inst/isc-dhcp-client" ] || { echo "old purged though the new package couldn't be verified"; return 1; }
     # Our own dhcpcd.conf in place of Debian's is fine.
-    swfresh && FAKE_VERIFY='??5?????? c /etc/dhcpcd.conf' swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 ||
+    swfresh && FAKE_VERIFY='??5?????? c /etc/dhcpcd.conf' swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 ||
         { echo "refused over a changed config file"; return 1; }
     # A purge that would take another package along is refused before anything changes.
-    swfresh && ! FAKE_ALSO=ifupdown swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
+    swfresh && ! FAKE_ALSO=ifupdown swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
         ! grep -q ' install ' "$SWT/log" || { echo "went ahead though the purge would remove ifupdown"; return 1; }
     # apply checks apt's trust itself, before anything changes.
     swfresh && echo 'deb [trusted=yes] http://deb.debian.org/debian bookworm main' > "$SWT/etc/sources.list.d/x.list" &&
-        ! swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && ! grep -q ' install ' "$SWT/log" ||
+        ! swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && ! grep -q ' install ' "$SWT/log" ||
         { echo "apply went ahead with an untrusted source"; return 1; }
     # A name that isn't one, and a box without the old package.
-    swfresh && ! swrun apply isc-dhcp-client ../x.deb > /dev/null 2>&1 && [ ! -s "$SWT/log" ] || { echo "took ../x.deb"; return 1; }
-    swfresh && rm "$SWT/inst/isc-dhcp-client" && swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && [ ! -s "$SWT/log" ] ||
+    swfresh && ! swrun apply --image "$SWT/image" isc-dhcp-client ../x.deb > /dev/null 2>&1 && [ ! -s "$SWT/log" ] || { echo "took ../x.deb"; return 1; }
+    swfresh && rm "$SWT/inst/isc-dhcp-client" && swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && [ ! -s "$SWT/log" ] ||
         { echo "acted on a box without the old package"; return 1; }
 }
 check "update-box-swap installs the new package with signatures checked, verifies it, then purges the old; any failure keeps the old" swap_apply_checks
 swap_mark_checks() {
     # The reboot mark: left just before the purge, so it's there after a swap,
     # and not after one that failed before touching the old package.
-    swfresh && ! swrun owed && swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && swrun owed ||
+    swfresh && ! swrun owed && swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && swrun owed ||
         { echo "no reboot mark after a swap"; return 1; }
-    swfresh && ! APT_FAIL=install swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && ! swrun owed ||
+    swfresh && ! APT_FAIL=install swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && ! swrun owed ||
         { echo "a reboot mark after a swap that never purged the old package"; return 1; }
 }
+swap_deps_checks() {
+    # NEW may bring in only packages the recorded image has; and apply refuses
+    # to run without that list.
+    swfresh && FAKE_DEPS=libc6 swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
+        [ -e "$SWT/inst/dhcpcd-base" ] || { echo "refused a dependency the image has"; return 1; }
+    swfresh && ! FAKE_DEPS=evil-lib swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > "$SWT/deps.txt" 2>&1 &&
+        grep -q 'bring in evil-lib' "$SWT/deps.txt" && [ -e "$SWT/inst/isc-dhcp-client" ] && [ ! -e "$SWT/inst/dhcpcd-base" ] ||
+        { echo "installed though it brought in a package the image lacks:"; cat "$SWT/deps.txt"; return 1; }
+    swfresh && ! swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && [ ! -s "$SWT/log" ] ||
+        { echo "applied without the image's package list"; return 1; }
+}
+check "update-box-swap installs nothing the recorded image lacks" swap_deps_checks
 check "update-box-swap marks a swap as needing a reboot until the box boots again" swap_mark_checks
 swap_conffile_checks() {
     # The old package's config files, purged with it: the one the overlay ships
@@ -653,12 +667,12 @@ swap_conffile_checks() {
         echo ours > "$SWT/root/etc/dhcp/dhclient.conf" && echo debian > "$SWT/root/etc/dhcp/other.conf" &&
         printf '%s  %s\n' "$(sha256sum < "$SWT/root/etc/dhcp/dhclient.conf" | cut -d' ' -f1)" "$SWT/root/etc/dhcp/dhclient.conf" > "$SWT/manifest" &&
         FAKE_CONFFILES=" $SWT/root/etc/dhcp/dhclient.conf 0123 
- $SWT/root/etc/dhcp/other.conf 4567 " swrun apply isc-dhcp-client dhcpcd-base > "$SWT/conf.txt" 2>&1 ||
+ $SWT/root/etc/dhcp/other.conf 4567 " swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > "$SWT/conf.txt" 2>&1 ||
         { cat "$SWT/conf.txt"; return 1; }
     [ "$(cat "$SWT/root/etc/dhcp/dhclient.conf" 2>/dev/null)" = ours ] || { echo "the overlay's dhclient.conf went with the purge"; return 1; }
     [ ! -e "$SWT/root/etc/dhcp/other.conf" ] || { echo "a config file the overlay doesn't ship came back"; return 1; }
     swfresh && echo edited > "$SWT/root/etc/dhcp/dhclient.conf" &&
-        FAKE_CONFFILES=" $SWT/root/etc/dhcp/dhclient.conf 0123 " swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
+        FAKE_CONFFILES=" $SWT/root/etc/dhcp/dhclient.conf 0123 " swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
         [ ! -e "$SWT/root/etc/dhcp/dhclient.conf" ] || { echo "an edited dhclient.conf was put back as the overlay's"; return 1; }
 }
 check "update-box-swap keeps the old package's config files the overlay ships, unchanged, across the purge" swap_conffile_checks
