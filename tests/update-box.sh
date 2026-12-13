@@ -536,6 +536,7 @@ EOF
 cat > "$SWT/bin/dpkg-query" <<'EOF'
 #!/bin/sh
 eval "p=\${$#}"
+case "$*" in *Conffiles*) [ "$p" != isc-dhcp-client ] || printf '%s' "${FAKE_CONFFILES:-}"; exit 0 ;; esac
 [ -e "$SWT/inst/$p" ] && printf 'install ok installed' || printf 'unknown ok not-installed'
 EOF
 cat > "$SWT/bin/dpkg" <<'EOF'
@@ -553,7 +554,7 @@ eval "p=\${$#}"
 case "$*" in
 '-s purge '*) echo "Purg $p [1]"; [ -z "${FAKE_ALSO:-}" ] || echo "Remv $FAKE_ALSO [1]" ;;
 *' install '*) [ "${APT_FAIL:-}" != install ] || { echo "E: broken (test)"; exit 100; }; : > "$SWT/inst/$p" ;;
-*' purge '*) rm -f "$SWT/inst/$p" ;;
+*' purge '*) rm -f "$SWT/inst/$p"; [ -z "${FAKE_CONFFILES:-}" ] || rm -f $(echo "$FAKE_CONFFILES" | awk '{ print $1 }') ;;
 esac
 EOF
 chmod +x "$SWT/bin/"*
@@ -563,7 +564,7 @@ swfresh() {  # a box with isc-dhcp-client, Debian's sources and keys
     printf '# a comment\ndeb http://deb.debian.org/debian bookworm main\ndeb http://security.debian.org/debian-security bookworm-security main\n' > "$SWT/etc/sources.list"
     : > "$SWT/etc/trusted.gpg.d/debian-archive-bookworm-stable.asc"
 }
-swrun() { export SWT; SWT_LOG=$SWT/log APT_ETC=$SWT/etc SWAP_MARK=$SWT/mark PATH=$SWT/bin:$PATH "$SB" "$@"; }
+swrun() { export SWT; SWT_LOG=$SWT/log APT_ETC=$SWT/etc SWAP_MARK=$SWT/mark OVERLAY_MANIFEST=$SWT/manifest PATH=$SWT/bin:$PATH "$SB" "$@"; }
 swap_trust_checks() {
     swfresh && swrun trust || { echo "Debian's own setup refused"; return 1; }
     for bad in 'deb [trusted=yes] http://deb.debian.org/debian bookworm main' \
@@ -628,6 +629,23 @@ swap_mark_checks() {
         { echo "a reboot mark after a swap that never purged the old package"; return 1; }
 }
 check "update-box-swap marks a swap as needing a reboot until the box boots again" swap_mark_checks
+swap_conffile_checks() {
+    # The old package's config files, purged with it: the one the overlay ships
+    # (its manifest's SHA-256) comes back, one edited since doesn't, and one
+    # the overlay doesn't ship stays gone.
+    swfresh && rm -rf "$SWT/root" && mkdir -p "$SWT/root/etc/dhcp" &&
+        echo ours > "$SWT/root/etc/dhcp/dhclient.conf" && echo debian > "$SWT/root/etc/dhcp/other.conf" &&
+        printf '%s  %s\n' "$(sha256sum < "$SWT/root/etc/dhcp/dhclient.conf" | cut -d' ' -f1)" "$SWT/root/etc/dhcp/dhclient.conf" > "$SWT/manifest" &&
+        FAKE_CONFFILES=" $SWT/root/etc/dhcp/dhclient.conf 0123 
+ $SWT/root/etc/dhcp/other.conf 4567 " swrun apply isc-dhcp-client dhcpcd-base > "$SWT/conf.txt" 2>&1 ||
+        { cat "$SWT/conf.txt"; return 1; }
+    [ "$(cat "$SWT/root/etc/dhcp/dhclient.conf" 2>/dev/null)" = ours ] || { echo "the overlay's dhclient.conf went with the purge"; return 1; }
+    [ ! -e "$SWT/root/etc/dhcp/other.conf" ] || { echo "a config file the overlay doesn't ship came back"; return 1; }
+    swfresh && echo edited > "$SWT/root/etc/dhcp/dhclient.conf" &&
+        FAKE_CONFFILES=" $SWT/root/etc/dhcp/dhclient.conf 0123 " swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 &&
+        [ ! -e "$SWT/root/etc/dhcp/dhclient.conf" ] || { echo "an edited dhclient.conf was put back as the overlay's"; return 1; }
+}
+check "update-box-swap keeps the old package's config files the overlay ships, unchanged, across the purge" swap_conffile_checks
 
 # update-box packages against a fake box with nothing to upgrade or swap: a
 # reboot mark left by an earlier swap (a run that failed after it) gets the box
