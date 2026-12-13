@@ -30,7 +30,7 @@
 # matches the repo after a swap as before it.
 # APT_ETC (default /etc/apt), SWAP_MARK and OVERLAY_MANIFEST can be changed
 # for tests.
-set -u
+set -eu
 APT_ETC=${APT_ETC:-/etc/apt}
 SWAP_MARK=${SWAP_MARK:-/run/update-box-reboot-needed}
 OVERLAY_MANIFEST=${OVERLAY_MANIFEST:-/usr/local/lib/totalreplay/overlay.sha256}
