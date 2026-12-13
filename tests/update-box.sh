@@ -589,6 +589,22 @@ swap_trust_checks() {
     swfresh && printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: bookworm\n' > "$SWT/etc/sources.list.d/x.sources"
     swrun trust 2>/dev/null || { echo "refused a plain deb822 Debian source"; return 1; }
     swfresh && ! FAKE_APTCONF_FAIL=1 swrun trust 2>/dev/null || { echo "trusted though apt-config failed"; return 1; }
+    # A second URI after a tab, or on a continuation line; apt told to read
+    # its sources or keys from elsewhere.
+    swfresh && printf 'Types: deb\nURIs: http://deb.debian.org/debian\tfile:///srv/repo\nSuites: bookworm\n' > "$SWT/etc/sources.list.d/x.sources"
+    ! swrun trust 2>/dev/null || { echo "accepted a file: URI after a tab"; return 1; }
+    swfresh && printf 'Types: deb\nURIs: http://deb.debian.org/debian\n file:///srv/repo\nSuites: bookworm\n' > "$SWT/etc/sources.list.d/x.sources"
+    ! swrun trust 2>/dev/null || { echo "accepted a file: URI on a continuation line"; return 1; }
+    for moved in 'Dir::Etc::SourceParts "/opt/src.d";' 'Dir::Etc::sourcelist "/opt/sources.list";' \
+        'Dir::Etc::trusted "/opt/k.gpg";' 'Dir::Etc::TrustedParts "/opt/keys";' 'Dir::Etc "opt/apt";' 'Dir "/opt/";'; do
+        swfresh && ! FAKE_APTCONF=$moved swrun trust 2>/dev/null || { echo "accepted: $moved"; return 1; }
+    done
+    swfresh && FAKE_APTCONF='Dir "/";
+Dir::Etc "etc/apt/";
+Dir::Etc::sourcelist "sources.list";
+Dir::Etc::sourceparts "sources.list.d";
+Dir::Etc::trusted "trusted.gpg";
+Dir::Etc::trustedparts "trusted.gpg.d";' swrun trust 2>/dev/null || { echo "refused apt's own defaults"; return 1; }
     swfresh && ! FAKE_VERIFY_FAIL=debian-archive-keyring swrun trust 2>/dev/null || { echo "trusted though the keyring couldn't be verified"; return 1; }
 }
 check "update-box-swap trusts only Debian's mirrors and keys, with apt's signature checks on" swap_trust_checks

@@ -40,6 +40,15 @@ trust() {
     dump=$(apt-config dump) || die "apt-config failed; can't tell what apt trusts"
     bad=$(echo "$dump" | grep -iE '^(Acquire::AllowInsecureRepositories|Acquire::AllowDowngradeToInsecureRepositories|Acquire::AllowWeakRepositories|APT::Get::AllowUnauthenticated) "(1|true|yes|on)"' || true)
     [ -z "$bad" ] || die "apt is set to accept unsigned packages: $bad"
+    # Where apt finds its sources and keys: Debian's defaults, or the checks
+    # below would read other files than apt does.
+    moved=$(echo "$dump" | awk '
+        BEGIN { d["dir"] = "/"; d["dir::etc"] = "etc/apt"; d["dir::etc::sourcelist"] = "sources.list"
+                d["dir::etc::sourceparts"] = "sources.list.d"; d["dir::etc::trusted"] = "trusted.gpg"
+                d["dir::etc::trustedparts"] = "trusted.gpg.d" }
+        { k = tolower($1); v = $0; sub(/^[^ ]* "/, "", v); sub(/";$/, "", v); sub(/\/$/, "", v)
+          if ((k in d) && v != d[k] && !(k == "dir" && v == "")) print $0 }')
+    [ -z "$moved" ] || die "apt reads its sources or keys from somewhere other than Debian's defaults: $moved"
     for f in "$APT_ETC/sources.list" "$APT_ETC"/sources.list.d/*.list "$APT_ETC"/sources.list.d/*.sources; do
         [ -f "$f" ] || continue
         lines=$(grep -vE '^[[:space:]]*(#|$)' "$f")
@@ -51,7 +60,12 @@ trust() {
         # http(s)://deb.debian.org/ or security.debian.org/, nothing else
         # (file:, mirror+file:, cdrom: and other hosts are refused).
         case $f in
-        *.sources) uris=$(echo "$lines" | sed -n 's/^[Uu][Rr][Ii][Ss]:[[:space:]]*//p' | tr ' ' '\n') ;;
+        # deb822: a field's value may go on over lines that start with a
+        # space or tab, and several URIs are separated by any whitespace.
+        *.sources) uris=$(echo "$lines" | awk '
+            tolower($0) ~ /^uris:/ { u = 1; sub(/^[^:]*:/, ""); print; next }
+            /^[ \t]/ && u { print; next }
+            { u = 0 }' | tr -s ' \t' '\n\n') ;;
         *) uris=$(echo "$lines" | sed 's/\[[^]]*\]//' | awk '{ print $2 }') ;;
         esac
         other=$(echo "$uris" | grep -v '^$' | grep -vE '^https?://(deb|security)\.debian\.org/' || true)
