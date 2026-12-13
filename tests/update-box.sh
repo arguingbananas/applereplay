@@ -689,15 +689,16 @@ case "$*" in
 *'test -e /run/update-box-reboot-needed'*) [ -n "${FAKE_OWED:-}" ] && [ ! -e "$FB/rebooted" ] ;;
 *'apt-mark hold'*) echo "kernel packages held: linux-image-686-pae" ;;
 *'cat > '*) cat > /dev/null ;;
-*' pending '*|*'apt-get -s upgrade'*|*'cat /var/lib/dpkg/status'*) ;;
+*'apt-get -s upgrade'*) [ -z "${FAKE_PLAN:-}" ] || echo "Inst $FAKE_PLAN [1] (2 Debian:12/stable [i386])" ;;
+*' pending '*|*'cat /var/lib/dpkg/status'*) ;;
 *) ;;
 esac
 FAKE
 chmod +x "$SWT/fake-box"
-owed_reboot() {  # owed_reboot OWED: run packages; print whether the box rebooted
+owed_reboot() {  # owed_reboot OWED [HOST]: run packages; print whether the box rebooted
     rm -rf "${SWT:?}/fb" && mkdir -p "$SWT/fb"
     FB=$SWT/fb FAKE_OWED=$1 UPDATE_BOX_SSH=$SWT/fake-box UPDATE_BOX_OUT=$SWT/out UPDATE_BOX_VULN=true \
-        UPDATE_BOX_POLL=0.05 "$U" packages fake-box > "$SWT/owed.txt" 2>&1 || { cat "$SWT/owed.txt"; return 1; }
+        UPDATE_BOX_POLL=0.05 "$U" packages "${2:-fake-box}" > "$SWT/owed.txt" 2>&1 || { cat "$SWT/owed.txt"; return 1; }
     [ -e "$SWT/fb/rebooted" ] && echo rebooted || echo not
 }
 owed_checks() {
@@ -705,3 +706,17 @@ owed_checks() {
     [ "$(owed_reboot '')" = not ] || { echo "rebooted with no swap owed:"; cat "$SWT/owed.txt"; return 1; }
 }
 check "update-box packages reboots a box whose earlier swap never got its reboot, and only then" owed_checks
+owed_messages() {
+    # A swap's reboot coming: no "reboot by hand" advice for an upgraded libc
+    # (which still comes without one); a box given by address gets a warning
+    # that it may come back at another.
+    [ "$(FAKE_PLAN=libc6 owed_reboot 1)" = rebooted ] && ! grep -q 'run sudo reboot' "$SWT/owed.txt" ||
+        { echo "told to reboot by hand right before rebooting:"; cat "$SWT/owed.txt"; return 1; }
+    [ "$(FAKE_PLAN=libc6 owed_reboot '')" = not ] && grep -q 'run sudo reboot' "$SWT/owed.txt" ||
+        { echo "no reboot advice after upgrading libc:"; cat "$SWT/owed.txt"; return 1; }
+    [ "$(owed_reboot 1 apple@192.0.2.10)" = rebooted ] && grep -q 'may answer at another one' "$SWT/owed.txt" ||
+        { echo "no warning for a box given by address:"; cat "$SWT/owed.txt"; return 1; }
+    [ "$(owed_reboot 1 apple@applereplay.local)" = rebooted ] && ! grep -q 'may answer at another one' "$SWT/owed.txt" ||
+        { echo "warned about a box given by name:"; cat "$SWT/owed.txt"; return 1; }
+}
+check "update-box packages: one reboot message when a swap's reboot comes, and a warning for a box given by address" owed_messages
