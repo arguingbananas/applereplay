@@ -6,8 +6,9 @@ Please report security problems privately, not in a public issue:
 **[report a vulnerability](https://github.com/arguingbananas/applereplay/security/advisories/new)**
 (on this repository's GitHub page, the **Security** tab, then **Report a
 vulnerability**). Say what you found, how to reproduce it, and which commit you
-built from. This is a hobby project with no promised response time, but
-reports are read and answered.
+built from. You'll get a first answer within 14 days: whether the problem is
+confirmed, and what happens next. This is a one-person hobby project, so a fix
+may take longer than that, but you'll hear how it is going.
 
 What belongs here: the build scripts, the files in `overlay/`, the services,
 the firewall rules and any linapple patches in `patches/`. Problems in
