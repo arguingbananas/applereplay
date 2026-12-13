@@ -9,7 +9,8 @@
 #                             for each pending pair: NEW from Debian's archive
 #                             (with nothing FILE, the recorded image's package
 #                             names one per line, doesn't list), its files
-#                             checked, then OLD purged
+#                             checked, then OLD purged, and with it what apt
+#                             installed only for OLD (unless FILE lists it)
 #   update-box-swap owed      exit 0 when a swap has happened since this boot
 #                             (OLD's programs may still be running): the box
 #                             needs the reboot update-box gives it
@@ -36,6 +37,8 @@ SWAP_MARK=${SWAP_MARK:-/run/update-box-reboot-needed}
 OVERLAY_MANIFEST=${OVERLAY_MANIFEST:-/usr/local/lib/totalreplay/overlay.sha256}
 die() { echo "update-box-swap: $*" >&2; exit 1; }
 name_ok() { echo "$1" | grep -qxE '[a-z0-9][a-z0-9+.-]*'; }
+# orphans: the packages apt would autoremove, one name per line.
+orphans() { apt-get -s -q autoremove --purge | sed -n 's/^\(Purg\|Remv\) \([^ ]*\).*/\2/p' | sort -u; }
 installed() { [ "$(dpkg-query -W -f '${Status}' "$1" 2>/dev/null)" = "install ok installed" ]; }
 
 trust() {
@@ -128,6 +131,8 @@ swap() {
         mkdir -p "$keep$(dirname "$c")" && cp -p "$c" "$keep$c" || die "couldn't keep $c aside; $old left installed"
         kept="$kept $c"
     done
+    # What apt would autoremove now, to tell what the purge leaves behind.
+    orphans_before=$(orphans)
     : > "$SWAP_MARK" || die "couldn't write $SWAP_MARK; $old left installed"
     echo "Purging $old..."
     DEBIAN_FRONTEND=noninteractive apt-get -y -q purge "$old" || die "$new is installed but $old couldn't be purged"
@@ -136,6 +141,17 @@ swap() {
         echo "kept the overlay's $c"
     done
     rm -rf "$keep"
+    # Packages apt installed only for OLD (1.0.1's isc-dhcp-common), now
+    # needed by nothing: purged, unless the recorded image has them too.
+    # Only those this purge orphaned; what was orphaned before stays.
+    for o in $(orphans | while read -r n; do echo "$orphans_before" | grep -qxF "$n" || echo "$n"; done); do
+        grep -qxF "$o" "$IMAGE" && continue
+        if DEBIAN_FRONTEND=noninteractive apt-get -y -q purge "$o"; then
+            echo "purged $o, which only $old needed"
+        else
+            echo "update-box-swap: couldn't purge $o, which only $old needed" >&2
+        fi
+    done
     echo "swapped $old for $new"
 }
 

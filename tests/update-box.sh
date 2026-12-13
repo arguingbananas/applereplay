@@ -553,6 +553,8 @@ cat > "$SWT/bin/apt-get" <<'EOF'
 echo "apt-get $*" >> "$SWT_LOG"
 eval "p=\${$#}"
 case "$*" in
+'-s -q autoremove --purge') if [ -e "$SWT/inst/isc-dhcp-client" ]; then o=${FAKE_ORPHANS_BEFORE:-}; else o=${FAKE_ORPHANS_AFTER:-}; fi
+    for n in $o; do [ ! -e "$SWT/inst/$n" ] || echo "Purg $n [1]"; done ;;
 '-s purge '*) echo "Purg $p [1]"; [ -z "${FAKE_ALSO:-}" ] || echo "Remv $FAKE_ALSO [1]" ;;
 '-s -q --no-install-recommends install '*) [ -z "${FAKE_NOTHING:-}" ] || exit 0; echo "Inst $p (1 Debian:12/stable [i386])"; [ -z "${FAKE_DEPS:-}" ] || echo "Inst $FAKE_DEPS (1 Debian:12/stable [i386])" ;;
 *' install '*) [ "${APT_FAIL:-}" != install ] || { echo "E: broken (test)"; exit 100; }; : > "$SWT/inst/$p" ;;
@@ -614,7 +616,7 @@ swap_apply_checks() {
     swfresh && swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > "$SWT/apply.txt" 2>&1 || { cat "$SWT/apply.txt"; return 1; }
     [ -e "$SWT/inst/dhcpcd-base" ] && [ ! -e "$SWT/inst/isc-dhcp-client" ] || { echo "not swapped"; cat "$SWT/log"; return 1; }
     grep -n ' install dhcpcd-base' "$SWT/log" | grep -q AllowUnauthenticated=false || { echo "install without forced signature checks"; return 1; }
-    [ "$(grep -n -e ' install ' -e ' -q purge ' "$SWT/log" | grep -v ' -s ' | cut -d: -f1 | tr '\n' ' ')" = "3 4 " ] || { echo "not install, then purge:"; cat "$SWT/log"; return 1; }
+    [ "$(grep -v ' -s ' "$SWT/log" | grep -n -e ' install ' -e ' -q purge ' | cut -d: -f1 | tr '\n' ' ')" = "1 2 " ] || { echo "not install, then purge:"; cat "$SWT/log"; return 1; }
     # A failed install, or files that don't match, leave the old client.
     swfresh && ! APT_FAIL=install swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && [ -e "$SWT/inst/isc-dhcp-client" ] ||
         { echo "old purged after a failed install"; return 1; }
@@ -661,6 +663,18 @@ swap_deps_checks() {
         [ ! -e "$SWT/inst/isc-dhcp-client" ] || { echo "refused because the new package was already installed:"; cat "$SWT/deps.txt"; return 1; }
 }
 check "update-box-swap installs nothing the recorded image lacks" swap_deps_checks
+swap_orphan_checks() {
+    # isc-dhcp-common, installed only for the old client, goes with it; an
+    # orphan the recorded image has (libc6 here) stays, and so does one that
+    # was orphaned before the swap.
+    swfresh && : > "$SWT/inst/isc-dhcp-common" && : > "$SWT/inst/libc6" && : > "$SWT/inst/old-orphan" &&
+        FAKE_ORPHANS_BEFORE=old-orphan FAKE_ORPHANS_AFTER='old-orphan isc-dhcp-common libc6' \
+        swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > "$SWT/orph.txt" 2>&1 || { cat "$SWT/orph.txt"; return 1; }
+    [ ! -e "$SWT/inst/isc-dhcp-common" ] || { echo "isc-dhcp-common left behind"; cat "$SWT/orph.txt"; return 1; }
+    [ -e "$SWT/inst/libc6" ] || { echo "purged an orphan the recorded image has"; return 1; }
+    [ -e "$SWT/inst/old-orphan" ] || { echo "purged a package orphaned before the swap"; return 1; }
+}
+check "update-box-swap purges what only the old package needed, and nothing the image has or was orphaned before" swap_orphan_checks
 check "update-box-swap marks a swap as needing a reboot until the box boots again" swap_mark_checks
 swap_conffile_checks() {
     # The old package's config files, purged with it: the one the overlay ships
