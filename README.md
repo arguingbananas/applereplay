@@ -128,7 +128,10 @@ To bring a box that's already running up to date without rewriting its stick
 what the box runs against this checkout, `linapple` builds and installs this
 checkout's linapple (its pinned commit plus `patches/`), and `rollback` undoes
 the last update, `packages` upgrades its Debian packages (`packages --check`
-first shows what it would upgrade, and the security fixes the box lacks), and
+first shows what it would upgrade, and the security fixes the box lacks; when a
+release replaces one Debian package with another, as 1.0.2 replaces ISC's DHCP
+client with dhcpcd, it makes that swap too and reboots the box, after `overlay`
+has brought the new package's settings), and
 `overlay` installs changed files from `overlay/` (and `tools/fps` and the boot
 logo) with the restarts they need
 (`overlay --check` shows them first, `overlay --rollback` undoes it), and
