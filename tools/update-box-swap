@@ -102,7 +102,7 @@ swap() {
     [ "$removes" = "$old " ] || die "purging $old would also remove: $removes; not swapping"
     # Installing NEW must bring in only what a new stick has.
     brings=$(apt-get -s -q --no-install-recommends install "$new" | sed -n 's/^Inst \([^ ]*\) .*/\1/p')
-    [ -n "$brings" ] || die "apt wouldn't install $new; not swapping"
+    [ -n "$brings" ] || installed "$new" || die "apt wouldn't install $new; not swapping"
     for b in $brings; do
         grep -qxF "$b" "$IMAGE" || die "installing $new would bring in $b, which the recorded image doesn't have; not swapping"
     done
