@@ -554,7 +554,7 @@ echo "apt-get $*" >> "$SWT_LOG"
 eval "p=\${$#}"
 case "$*" in
 '-s purge '*) echo "Purg $p [1]"; [ -z "${FAKE_ALSO:-}" ] || echo "Remv $FAKE_ALSO [1]" ;;
-'-s -q --no-install-recommends install '*) echo "Inst $p (1 Debian:12/stable [i386])"; [ -z "${FAKE_DEPS:-}" ] || echo "Inst $FAKE_DEPS (1 Debian:12/stable [i386])" ;;
+'-s -q --no-install-recommends install '*) [ -z "${FAKE_NOTHING:-}" ] || exit 0; echo "Inst $p (1 Debian:12/stable [i386])"; [ -z "${FAKE_DEPS:-}" ] || echo "Inst $FAKE_DEPS (1 Debian:12/stable [i386])" ;;
 *' install '*) [ "${APT_FAIL:-}" != install ] || { echo "E: broken (test)"; exit 100; }; : > "$SWT/inst/$p" ;;
 *' purge '*) rm -f "$SWT/inst/$p"; [ -z "${FAKE_CONFFILES:-}" ] || rm -f $(echo "$FAKE_CONFFILES" | awk '{ print $1 }') ;;
 esac
@@ -656,6 +656,9 @@ swap_deps_checks() {
         { echo "installed though it brought in a package the image lacks:"; cat "$SWT/deps.txt"; return 1; }
     swfresh && ! swrun apply isc-dhcp-client dhcpcd-base > /dev/null 2>&1 && [ ! -s "$SWT/log" ] ||
         { echo "applied without the image's package list"; return 1; }
+    # NEW already installed (apt has nothing to install): the swap goes on.
+    swfresh && : > "$SWT/inst/dhcpcd-base" && FAKE_NOTHING=1 swrun apply --image "$SWT/image" isc-dhcp-client dhcpcd-base > "$SWT/deps.txt" 2>&1 &&
+        [ ! -e "$SWT/inst/isc-dhcp-client" ] || { echo "refused because the new package was already installed:"; cat "$SWT/deps.txt"; return 1; }
 }
 check "update-box-swap installs nothing the recorded image lacks" swap_deps_checks
 check "update-box-swap marks a swap as needing a reboot until the box boots again" swap_mark_checks
