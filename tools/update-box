@@ -258,8 +258,8 @@ swaps() {
         for n in "$old" "$new"; do
             echo "$n" | grep -qxE '[a-z0-9][a-z0-9+.-]*' || die "$f: not a Debian package name: $n"
         done
-        grep -qx "Package: $new" "$st" || die "$f: $new isn't in the recorded image (docs/image-packages.status)"
-        ! grep -qx "Package: $old" "$st" || die "$f: $old is still in the recorded image (docs/image-packages.status)"
+        grep -qxF "Package: $new" "$st" || die "$f: $new isn't in the recorded image (docs/image-packages.status)"
+        ! grep -qxF "Package: $old" "$st" || die "$f: $old is still in the recorded image (docs/image-packages.status)"
         echo "$old $new"
     done
 }
@@ -333,7 +333,10 @@ packages() {
 
     if [ -n "$pending" ]; then
         # shellcheck disable=SC2086  # names checked by swaps(): split on purpose
-        box "sudo $SW apply" $pending ||
+        # The recorded image's packages: the swap may bring in nothing else.
+        sed -n 's/^Package: //p' "${UPDATE_BOX_STATUS:-$PROJECT/docs/image-packages.status}" |
+            box 'cat > /tmp/update-box-image-packages' || die "couldn't send the recorded image's package list to $host"
+        box "sudo $SW apply --image /tmp/update-box-image-packages" $pending ||
             die "the swap failed on $host (see above); run tools/update-box packages again: it reboots the box if the old package went"
         owed=1
     fi
