@@ -264,6 +264,20 @@ swaps() {
     done
 }
 SW=/usr/local/lib/totalreplay/update-box-swap
+# swap_reboot: the reboot a swap needs. The box may come back with another
+# address (1.0.2's dhcpcd sends a client ID where dhclient didn't, and the
+# router gave Apple Replay a new address once), so a host given by address
+# may not answer afterwards while applereplay.local does.
+swap_reboot() {
+    hostname=${host#*@}
+    case $hostname in
+    *[!0-9.]*) ;;
+    *) echo "update-box: $hostname is an address; after the reboot the box may answer at another one (try applereplay.local)" >&2 ;;
+    esac
+    echo "Rebooting $host so the swapped packages take over..."
+    reboot_box || die "$host didn't come back within ${UPDATE_BOX_REBOOT_WAIT:-300} s after the swap${hostname%%*[!0-9.]*:+; it may have another address now: try applereplay.local}"
+    wait_running 180 "$host is back"
+}
 
 packages() {
     mkdir -p "$OUT/test"   # for the box's package list, below
@@ -316,9 +330,7 @@ packages() {
     if [ "$n" -eq 0 ] && [ -z "$pending" ]; then
         if [ -n "$owed" ]; then
             [ -z "$check_only" ] || { echo "  -> tools/update-box packages (reboots the box)"; return 0; }
-            echo "Rebooting $host so the swapped packages take over..."
-            reboot_box || die "$host didn't come back within ${UPDATE_BOX_REBOOT_WAIT:-300} s"
-            wait_running 180 "$host is back"
+            swap_reboot
             return 0
         fi
         echo "packages: up to date (nothing to upgrade but the held kernel)"
@@ -365,16 +377,15 @@ packages() {
     "${UPDATE_BOX_VULN:-$PROJECT/env/vuln-check}" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
     # Running programs keep the old libraries until they restart; the kiosk
     # has, but X, systemd and the services only do at the next boot.
-    if echo "$plan" | grep -q -E '^(libc6|libc-bin|systemd|libsystemd0|udev|dbus|openssh-server|libssl3|xserver-xorg-core|libsdl2-2.0-0) '; then
+    # (Not when a swap's reboot comes next anyway.)
+    if [ -z "$owed" ] && echo "$plan" | grep -q -E '^(libc6|libc-bin|systemd|libsystemd0|udev|dbus|openssh-server|libssl3|xserver-xorg-core|libsdl2-2.0-0) '; then
         echo "A reboot is advisable (libc, systemd, OpenSSH, OpenSSL, X or SDL was upgraded): ssh in and run sudo reboot"
     fi
     if [ -n "$owed" ]; then
         # The old package's programs keep running until a reboot, and an ifup
         # or ifdown meanwhile (tools/update-box wifi) would start the new one
         # beside them: reboot now.
-        echo "Rebooting $host so the swapped packages take over..."
-        reboot_box || die "$host didn't come back within ${UPDATE_BOX_REBOOT_WAIT:-300} s after the swap"
-        wait_running 180 "$host is back"
+        swap_reboot
     fi
     [ -z "$held_back" ] || echo "Not swapped yet: run tools/update-box overlay, then tools/update-box packages again"
     echo "Upgraded $n packages$swapped on $host"
