@@ -39,6 +39,7 @@ box '
     dpkg-query -W -f "pkg \${Package} \${db:Status-Abbrev}\n" | sed -n "s/^\(pkg [^ ]*\) [ih]i *$/\1/p"
     echo "sum_SDL2 $(sha256sum < /usr/local/bin/linapple-sdl2 | cut -d" " -f1)"
     echo "sum_SDL1 $(sha256sum < /usr/local/bin/linapple-sdl1 | cut -d" " -f1)"
+    echo "avahi $(systemctl show avahi-daemon -p Restart --value) $(systemctl show avahi-daemon -p RestartUSec --value)"
     echo "linkdown $(cat /proc/sys/net/ipv4/conf/all/ignore_routes_with_linkdown)"
     echo "dhcpcd $(pgrep -c -u dhcpcd -x dhcpcd) $(pgrep -c -x dhclient)"
     echo "default $(ip -4 route show default | head -1 | sed -n "s/.* dev \([^ ]*\).*/\1/p")"
@@ -85,6 +86,7 @@ check "its linapple is the repo's: build.sh's pin and patches/ as they are now (
     sh -c "[ '$(rel LINAPPLE_REF)' = '$repo_ref' ] && [ '$(rel LINAPPLE_PATCHES)' = '$repo_patches' ]"
 # After a boot avahi once renamed the box applereplay-2.local (docs/NOTES.md).
 check "it answers to applereplay.local ($(sed -n 's/^mdns //p' "$B"))" has 'mdns s "applereplay.local"'
+check "avahi, which gives it that name, starts again after a crash" has "avahi on-failure 5s"
 # The Apple TV's own hard disk stays as Apple left it (docs/NOTES.md).
 stick=$(sed -n 's/^stick //p' "$B")
 check "nothing is mounted from outside the stick (${stick:-unknown}): the internal disk is left alone" \

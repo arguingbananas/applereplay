@@ -157,6 +157,7 @@ Settings, as environment variables:
 | `ALLOW_OTHER_ASSET` | `build.sh`: `1` builds a `total-replay.hdv` that isn't in `assets.sha256` | stops |
 | `REQUIRE_WIFI` | `build.sh`: `1` fails the build if the b43 firmware can't be downloaded | builds without Wi-Fi |
 | `ROOT_SIZE_MIB` | `mkimage.sh`: size of the root partition | 6144 |
+| `TOTALREPLAY_HDV` | `tools/update-box totalreplay`: the Total Replay disk to put on the box | `assets/total-replay.hdv` |
 | `TEST_BOX` | `tests/run`: `1` also tests a running Apple TV over SSH | unset |
 | `TEST_HOST` | `tests/run`: the Apple TV's SSH address | `apple@applereplay.local` |
 | `TEST_PERF` | `tests/run`: `1` (with `TEST_BOX=1`) also measures linapple's speed on saved scenes, taking over the TV for about 5 minutes; `record` stores new reference screenshots | unset |
@@ -305,9 +306,10 @@ address, then Total Replay, about a minute after power-on.
 - **Sound:** the HDMI chip never tells Linux a TV is connected, so Linux
   skips the HDMI audio setup. `applereplay-hdmi-audio` turns it on each time
   audio starts.
-- **Speed:** three patches in `patches/` let linapple build on 32-bit, scale
-  without per-pixel division, and redraw only the rows that changed. On the
-  Apple TV's 1 GHz CPU that's 60 fps with about half the CPU free.
+- **Speed:** linapple scales without per-pixel division and redraws only the
+  rows that changed. On the Apple TV's 1 GHz CPU that's 60 fps with about half
+  the CPU free. Both changes were made for this project and are part of
+  linapple now, so `patches/` is empty.
 - **Size:** the picture is fitted to the screen the Apple TV's firmware sets
   up, leaving a black border of about 7% because many TVs crop the edges
   (overscan): 980x672 on the usual 1280x720. Only that size has been tried on

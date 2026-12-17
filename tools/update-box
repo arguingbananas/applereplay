@@ -436,6 +436,7 @@ overlay_actions() {
     /usr/local/sbin/applereplay-wifi | /etc/network/interfaces.d/wlan0) echo "service:applereplay-wifi $1" ;;
     /etc/sysctl.d/*) echo "service:systemd-sysctl $1" ;;
     /etc/avahi/*) echo "service:avahi-daemon $1" ;;
+    /etc/systemd/system/avahi-daemon.service.d/*) echo "daemon-reload $1"; echo "service:avahi-daemon $1" ;;
     /etc/systemd/journald.conf.d/*) echo "journald $1" ;;
     /etc/nftables.conf) echo "firewall $1" ;;
     /etc/ssh/sshd_config.d/*) echo "ssh $1" ;;
