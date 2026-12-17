@@ -1,0 +1,11 @@
+[Unit]
+Description=Wi-Fi: wpa_supplicant on wlan0
+# Started and stopped by applereplay-wifi (through the ifup and ifdown here),
+# which picks the network first. dhcpcd, always running, asks for an address
+# as soon as it has joined.
+
+[Service]
+ExecStart=/usr/sbin/wpa_supplicant -i wlan0 -D nl80211 -c /run/applereplay-wifi/wpa_supplicant.conf
+Restart=on-failure
+RestartSec=5
+SyslogIdentifier=wpa_supplicant

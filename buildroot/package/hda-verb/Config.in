@@ -1,0 +1,8 @@
+config BR2_PACKAGE_HDA_VERB
+	bool "hda-verb"
+	help
+	  Sends a verb to an HD-audio codec (one program out of
+	  alsa-tools). Apple Replay turns the HDMI codec's digital
+	  output on with it.
+
+	  https://www.alsa-project.org
