@@ -279,6 +279,27 @@ swap_reboot() {
     wait_running 180 "$host is back"
 }
 
+# kernel_behind [HEADERS]: debsecan counts the kernel's fixes against its
+# headers, linux-libc-dev, which packages upgrades while the kernel stays: once
+# the headers are newer than the running kernel, the fixes it still lacks are no
+# longer listed, so say so. HEADERS: their version after an upgrade to come.
+kernel_behind() {
+    behind=$(box "h='${1:-}'
+        [ -n \"\$h\" ] || h=\$(dpkg-query -W -f '\${Version}' linux-libc-dev)
+        r=\$(uname -v | sed -n 's/.*Debian \([^ ]*\) .*/\1/p')
+        [ -n \"\$r\" ] && [ -n \"\$h\" ] || { echo unknown; exit 0; }
+        if dpkg --compare-versions \"\$r\" lt \"\$h\"; then echo \"\$r \$h\"; fi") || behind=unknown
+    case $behind in
+    '') ;;
+    unknown) echo "NOTE: couldn't compare $host's kernel with its headers: see tools/update-box kernel --check" ;;
+    *)
+        echo "NOTE: $host runs kernel ${behind% *}, older than Debian's ${behind#* }, so it lacks the kernel fixes"
+        echo "  between the two (not listed above once linux-libc-dev is upgraded). This command doesn't"
+        echo "  update the kernel: rebuild (./build.sh, ./mkimage.sh), then run tools/update-box kernel"
+        ;;
+    esac
+}
+
 packages() {
     mkdir -p "$OUT/test"   # for the box's package list, below
     list=$(swaps) || exit 1
@@ -312,6 +333,7 @@ packages() {
     box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
     echo "Fixed vulnerabilities the box lacks now:"
     "${UPDATE_BOX_VULN:-$PROJECT/env/vuln-check}" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
+    kernel_behind "$(echo "$plan" | sed -n 's/^linux-libc-dev //p')"
     held_back=
     if [ -n "$pending" ]; then
         # A swap's new package may need its settings from overlay/ (1.0.2:
@@ -375,6 +397,7 @@ packages() {
     box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
     echo "Fixed vulnerabilities the box still lacks:"
     "${UPDATE_BOX_VULN:-$PROJECT/env/vuln-check}" --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true
+    kernel_behind
     # Running programs keep the old libraries until they restart; the kiosk
     # has, but X, systemd and the services only do at the next boot.
     # (Not when a swap's reboot comes next anyway.)

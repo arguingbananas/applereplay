@@ -60,6 +60,6 @@ elif [ -z "$only" ]; then
     echo "env/vuln-check: $n known, most with no fix in Debian 12 yet (many are minor); without --all, only the fixable ones"
     exit 1
 else
-    echo "env/vuln-check: $n to fix: rebuild the image, or upgrade those packages on the box (tools/update-box packages)"
+    echo "env/vuln-check: $n to fix: rebuild the image, or upgrade those packages on the box (tools/update-box packages; the kernel, listed as linux-libc-dev, with tools/update-box kernel)"
     exit 1
 fi
