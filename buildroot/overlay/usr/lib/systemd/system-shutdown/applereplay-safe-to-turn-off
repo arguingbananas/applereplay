@@ -1,0 +1,8 @@
+#!/bin/sh
+# systemd-shutdown runs this as its last step, after the filesystems are
+# read-only, with the action as $1. The Apple TV can't switch itself off, so
+# say on the screen that it's safe to unplug.
+case ${1:-} in
+poweroff | halt) /usr/local/sbin/applereplay-splash safe ;;
+esac
+exit 0
