@@ -171,6 +171,8 @@ hold_all() {
     [ -z "$k" ] || apt-mark hold $k > /dev/null
 }
 
+# modules: without the packages Debian recommends with a kernel (AppArmor,
+# firmware), as in the image (hooks/customize.sh).
 modules() {
     kver=$1 kdeb=$2
     log=$(mktemp)
@@ -178,7 +180,8 @@ modules() {
     {
         apt-get update -qq &&
             apt-mark unhold "linux-image-$kver" &&
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -q "linux-image-$kver=$kdeb"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+                "linux-image-$kver=$kdeb"
     } > "$log" 2>&1 || rc=$?
     # Whatever happened: the holds back, before anything else can fail.
     if ! hold_all; then

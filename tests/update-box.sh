@@ -167,7 +167,7 @@ kernel_modules_ok() {
     kmodules && [ "$(tail -1 "$KS/apt.log")" = "$HOLD" ] ||
         { cat "$KS/apt.log"; return 1; }
     grep -q 'apt-mark unhold linux-image-6.1.0-99-686-pae' "$KS/apt.log" &&
-        grep -q 'install -y -q linux-image-6.1.0-99-686-pae=6.1.999-1' "$KS/apt.log"
+        grep -q 'install -y -q --no-install-recommends linux-image-6.1.0-99-686-pae=6.1.999-1' "$KS/apt.log"
 }
 kernel_modules_fail_rehold() {
     rc=0; APT_FAIL=install kmodules 2>"$KS/err" || rc=$?
@@ -175,7 +175,7 @@ kernel_modules_fail_rehold() {
     [ "$(tail -1 "$KS/apt.log")" = "$HOLD" ] || { echo "not held again after a failed install:"; cat "$KS/apt.log"; return 1; }
     grep -q 'held again' "$KS/err" && grep -q 'broken (test)' "$KS/err"
 }
-check "update-box-kernel modules installs the kernel package and holds every kernel package after" kernel_modules_ok
+check "update-box-kernel modules installs the kernel package, without recommended ones, and holds every kernel package after" kernel_modules_ok
 check "update-box-kernel modules puts the holds back when the install fails" kernel_modules_fail_rehold
 
 # The release file's kernel lines: kept, set, and put back without touching
@@ -706,12 +706,25 @@ case "$*" in
 *'test -e /run/update-box-reboot-needed'*) [ -n "${FAKE_OWED:-}" ] && [ ! -e "$FB/rebooted" ] ;;
 *'apt-mark hold'*) echo "kernel packages held: linux-image-686-pae" ;;
 *'cat > '*) cat > /dev/null ;;
+*compare-versions*) PATH=$FB/../kbin:$PATH sh -c "$*" ;;
 *'apt-get -s upgrade'*) [ -z "${FAKE_PLAN:-}" ] || echo "Inst $FAKE_PLAN [1] (2 Debian:12/stable [i386])" ;;
 *' pending '*|*'cat /var/lib/dpkg/status'*) ;;
 *) ;;
 esac
 FAKE
 chmod +x "$SWT/fake-box"
+# The fake box's kernel and its headers' version, for kernel_behind (the
+# comparison itself is the host's real dpkg).
+mkdir -p "$SWT/kbin"
+cat > "$SWT/kbin/uname" <<'EOF'
+#!/bin/sh
+echo "#1 SMP PREEMPT_DYNAMIC Debian ${FAKE_KERNEL-6.1.195-1} (2026-12-15)"
+EOF
+cat > "$SWT/kbin/dpkg-query" <<'EOF'
+#!/bin/sh
+printf %s "${FAKE_HEADERS-6.1.195-1}"
+EOF
+chmod +x "$SWT/kbin/"*
 owed_reboot() {  # owed_reboot OWED [HOST]: run packages; print whether the box rebooted
     rm -rf "${SWT:?}/fb" && mkdir -p "$SWT/fb"
     FB=$SWT/fb FAKE_OWED=$1 UPDATE_BOX_SSH=$SWT/fake-box UPDATE_BOX_OUT=$SWT/out UPDATE_BOX_VULN=true \
@@ -737,3 +750,22 @@ owed_messages() {
         { echo "warned about a box given by name:"; cat "$SWT/owed.txt"; return 1; }
 }
 check "update-box packages: one reboot message when a swap's reboot comes, and a warning for a box given by address" owed_messages
+kernel_behind_checks() {
+    # The headers newer than the running kernel: its missing fixes aren't listed
+    # any more, so packages must say so. (6.1.99 is older, though not as text.)
+    FAKE_KERNEL=6.1.99-1 owed_reboot '' > /dev/null && grep -q 'runs kernel 6.1.99-1, older than Debian.s 6.1.195-1' "$SWT/owed.txt" ||
+        { echo "nothing said about an old kernel under new headers:"; cat "$SWT/owed.txt"; return 1; }
+    # About to be upgraded (the fake box's plan takes them to version 2).
+    FAKE_KERNEL=1-0 FAKE_HEADERS=1-0 FAKE_PLAN=linux-libc-dev owed_reboot '' > /dev/null &&
+        grep -q 'runs kernel 1-0, older than Debian.s 2,' "$SWT/owed.txt" ||
+        { echo "nothing said about the headers about to be upgraded:"; cat "$SWT/owed.txt"; return 1; }
+    # And again after the upgrade, under what the box still lacks.
+    FAKE_KERNEL=1-0 FAKE_HEADERS=2-0 FAKE_PLAN=linux-libc-dev owed_reboot '' > /dev/null &&
+        sed '1,/still lacks:/d' "$SWT/owed.txt" | grep -q 'runs kernel 1-0, older than Debian.s 2-0' ||
+        { echo "nothing said after the upgrade:"; cat "$SWT/owed.txt"; return 1; }
+    owed_reboot '' > /dev/null && ! grep -q 'NOTE:' "$SWT/owed.txt" ||
+        { echo "a note though the kernel matches:"; cat "$SWT/owed.txt"; return 1; }
+    FAKE_KERNEL='' owed_reboot '' > /dev/null && grep -q "couldn't compare" "$SWT/owed.txt" ||
+        { echo "silent when the kernel's version can't be read:"; cat "$SWT/owed.txt"; return 1; }
+}
+check "update-box packages says when the running kernel is older than its headers (its missing fixes aren't listed then)" kernel_behind_checks

@@ -36,6 +36,7 @@ box '
     echo "elsewhere $(findmnt -rn -o SOURCE | grep "^/dev/" | while read -r s; do [ "$(lsblk -no PKNAME "$s")" = "$stick" ] || echo "$s"; done | wc -l)"
     sed "s/^/release /" /etc/applereplay-release 2>/dev/null
     echo "uname $(uname -r)"
+    dpkg-query -W -f "pkg \${Package} \${db:Status-Abbrev}\n" | sed -n "s/^\(pkg [^ ]*\) [ih]i *$/\1/p"
     echo "sum_SDL2 $(sha256sum < /usr/local/bin/linapple-sdl2 | cut -d" " -f1)"
     echo "sum_SDL1 $(sha256sum < /usr/local/bin/linapple-sdl1 | cut -d" " -f1)"
     echo "linkdown $(cat /proc/sys/net/ipv4/conf/all/ignore_routes_with_linkdown)"
@@ -64,6 +65,19 @@ check "it runs the kernel the release file names ($(sed -n 's/^uname //p' "$B"))
     sh -c "[ -n '$(rel KERNEL)' ] && grep -qx 'uname $(rel KERNEL)' '$B'"
 check "its linapple binaries are the ones built into the image (not replaced since, e.g. by env/devroot install)" sh -c "
     grep -qx 'sum_SDL2 $(rel LINAPPLE_SDL2_SHA256)' '$B' && grep -qx 'sum_SDL1 $(rel LINAPPLE_SDL1_SHA256)' '$B'"
+# Its packages are the recorded image's, by name: an update mustn't bring in
+# others (a kernel update once added what Debian recommends with a kernel). An
+# older kernel's package may stay beside the running one, as the way back.
+sed -n 's/^pkg //p' "$B" | grep -vE '^linux-image-[0-9]' | sort > "$SCRATCH/box-pkgs.txt"
+sed -n 's/^Package: //p' "$PROJECT/docs/image-packages.status" | grep -vE '^linux-image-[0-9]' | sort > "$SCRATCH/image-pkgs.txt"
+same_packages() {
+    [ -s "$SCRATCH/box-pkgs.txt" ] || { echo "no package list from the box"; return 1; }
+    diff "$SCRATCH/image-pkgs.txt" "$SCRATCH/box-pkgs.txt" > "$SCRATCH/pkgs.diff" && return 0
+    echo "only in docs/image-packages.status (<) or only on the box (>):"
+    grep '^[<>]' "$SCRATCH/pkgs.diff"
+    return 1
+}
+check "its packages are the recorded image's, none missing or added ($(grep -c . "$SCRATCH/box-pkgs.txt") besides the kernel's)" same_packages
 # The repo's pin and patches, worded as the release file words them.
 repo_ref=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe | sed -n 's/^LINAPPLE_REF=//p')
 repo_patches=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe | sed -n 's/^LINAPPLE_PATCHES=//p' | tr -d '"')
