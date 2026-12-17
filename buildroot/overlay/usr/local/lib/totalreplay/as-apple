@@ -1,0 +1,8 @@
+#!/bin/sh
+# xinit runs this as root once X is up: become apple, for good
+# (--no-new-privs: not even sudo works from inside the session), and start
+# the same session script as the Debian image.
+cd /home/apple || exit 1
+export HOME=/home/apple USER=apple LOGNAME=apple SHELL=/bin/sh
+exec setpriv --reuid=apple --regid=apple --init-groups --no-new-privs \
+    /usr/local/lib/totalreplay/xsession

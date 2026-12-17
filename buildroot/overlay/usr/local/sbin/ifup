@@ -1,0 +1,15 @@
+#!/bin/sh
+# ifup, ifdown and ifquery for wlan0 only, so overlay's applereplay-wifi works
+# here unchanged: this system has no ifupdown (one dhcpcd looks after both
+# interfaces, see /etc/dhcpcd.conf), and bringing Wi-Fi up means starting
+# wpa_supplicant. ifdown and ifquery are links to this file.
+set -eu
+unit=applereplay-wlan0.service
+for iface; do :; done
+[ "${iface:-}" = wlan0 ] || { echo "${0##*/}: only wlan0" >&2; exit 2; }
+case ${0##*/} in
+ifup) exec systemctl start "$unit" ;;
+ifdown) exec systemctl stop "$unit" ;;
+ifquery) exec systemctl is-active "$unit" ;;
+esac
+exit 2

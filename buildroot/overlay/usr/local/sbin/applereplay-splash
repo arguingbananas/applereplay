@@ -1,0 +1,76 @@
+#!/bin/sh
+# The boot and shutdown pictures, drawn straight on the firmware's framebuffer
+# with BusyBox's fbsplash (the Debian image uses Plymouth; same layout, and the
+# same images from logo/):
+#   applereplay-splash boot      the logo with the bar under it, unlit
+#   applereplay-splash address   wait for an IPv4 address, light the bar and
+#                                show the address for 3 s
+#   applereplay-splash logo      the logo alone (shutting down)
+#   applereplay-splash safe      "it is now safe to turn off your computer"
+#   applereplay-splash show TEXT the line under the bar (letters, digits, dots)
+# Nothing else writes on tty1: "boot" sends the kernel's messages to tty12
+# (Ctrl+Alt+F12), and there is no login.
+set -u
+DIR=${SPLASH_DIR:-/usr/share/applereplay/splash}
+FB=${SPLASH_FB:-/dev/fb0}
+SIZE=${SPLASH_SIZE:-/sys/class/graphics/fb0/virtual_size}
+
+size=$(cat "$SIZE" 2>/dev/null) || { echo "applereplay-splash: no framebuffer" >&2; exit 0; }
+W=${size%%,*} H=${size##*,}
+# The logo is 640x360, the bar 636 wide and 16 high, a character 15x21.
+LOGO_X=$(((W - 640) / 2)) LOGO_Y=$(((H - 360) / 2))
+BAR_X=$(((W - 636) / 2)) BAR_Y=$((LOGO_Y + 360 + 24))
+TEXT_Y=$((BAR_Y + 40))
+
+# draw IMAGE X Y
+draw() {
+    printf 'IMG_LEFT=%d\nIMG_TOP=%d\n' "$2" "$3" | fbsplash -d "$FB" -s "$DIR/$1" -i -
+}
+
+clear_screen() { cat /dev/zero > "$FB" 2>/dev/null; }
+
+show() {
+    text=$1
+    x=$(((W - (${#text} * 18 - 3)) / 2))
+    while [ -n "$text" ]; do
+        rest=${text#?}
+        c=${text%"$rest"}
+        text=$rest
+        [ "$c" = . ] && c="dot"
+        [ -f "$DIR/char-$c.ppm" ] && draw "char-$c.ppm" $x $TEXT_Y
+        x=$((x + 18))
+    done
+}
+
+ipv4() { ip -4 -o addr show scope global | awk '{ sub("/.*", "", $4); print $4; exit }'; }
+
+# As long as the Debian image waits (applereplay-splash-end): 20 s, or 30 s
+# with a Wi-Fi network set. An address ends the wait at once.
+wait_limit() {
+    if [ -f /run/applereplay-wifi/wpa_supplicant.conf ] ||
+        [ -f /etc/wpa_supplicant/applereplay-wlan0.conf ]; then echo 30; else echo 20; fi
+}
+
+case ${1:-} in
+boot)
+    # console=tty12 alone isn't enough: the kernel prints on the console being
+    # shown. Even with "quiet" that would be "System halted", over the picture.
+    setlogcons 12
+    clear_screen; draw logo.ppm $LOGO_X $LOGO_Y; draw bar-off.ppm $BAR_X $BAR_Y
+    ;;
+logo) clear_screen; draw logo.ppm $LOGO_X $LOGO_Y ;;
+show) show "${2:-}" ;;
+safe)
+    # Drawn as one picture: this is the last thing the box ever does.
+    draw safe.ppm $(((W - $(sed -n '2s/ .*//p' "$DIR/safe.ppm")) / 2)) $TEXT_Y
+    ;;
+address)
+    i=0
+    while [ $i -lt "$(wait_limit)" ] && [ -z "$(ipv4)" ]; do sleep 1; i=$((i + 1)); done
+    draw bar-on.ppm $BAR_X $BAR_Y
+    ip=$(ipv4)
+    if [ -n "$ip" ]; then show "IP $ip"; sleep 3; fi
+    ;;
+*) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
+exit 0

@@ -1,0 +1,17 @@
+[Unit]
+Description=The boot picture, and the logo again at shutdown
+DefaultDependencies=no
+# As early as there is a root filesystem; nothing waits for it but the kiosk.
+After=systemd-remount-fs.service
+Before=sysinit.target applereplay-kiosk.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/applereplay-splash boot
+# Stopped after the kiosk (stopping goes in reverse order), when X is gone.
+ExecStop=/usr/local/sbin/applereplay-splash logo
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Print the linapple commit build.sh pins, so both images use the same one.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+sed -n 's/^LINAPPLE_REF=\${LINAPPLE_REF:-\(.*\)}$/\1/p' "$here/../build.sh" | grep -x '[0-9a-f]\{40\}'

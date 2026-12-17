@@ -1,0 +1,19 @@
+# The boot and shutdown pictures (applereplay-splash)
+CONFIG_FBSPLASH=y
+# What the project's scripts use
+CONFIG_PGREP=y
+CONFIG_PKILL=y
+CONFIG_AWK=y
+CONFIG_SETLOGCONS=y
+CONFIG_TIMEOUT=y
+CONFIG_MOUNTPOINT=y
+# Not wanted: network servers and logins nobody should find here
+# CONFIG_TELNETD is not set
+# CONFIG_HTTPD is not set
+# CONFIG_INETD is not set
+# CONFIG_UDHCPC is not set
+# CONFIG_UDHCPD is not set
+CONFIG_FEATURE_SH_MATH_64=y
+# ifup and ifdown here are the project's own (wlan0 only)
+# CONFIG_IFUP is not set
+# CONFIG_IFDOWN is not set
