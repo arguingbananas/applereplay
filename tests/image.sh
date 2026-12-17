@@ -163,6 +163,9 @@ check "avahi leaves IPv6 alone (no socket, no IPv6 addresses announced) and does
     grep -qx "use-ipv6=no" etc/avahi/avahi-daemon.conf &&
     grep -qx "publish-aaaa-on-ipv4=no" etc/avahi/avahi-daemon.conf &&
     grep -qx "enable-wide-area=no" etc/avahi/avahi-daemon.conf'
+check "avahi starts again after a crash" sh -c '
+    f=etc/systemd/system/avahi-daemon.service.d/applereplay.conf &&
+    grep -qx "Restart=on-failure" $f && grep -qx "RestartSec=5" $f'
 check "SSH takes keys only, never root" sh -c '
     grep -qx "PasswordAuthentication no" etc/ssh/sshd_config.d/*.conf &&
     grep -qx "PermitRootLogin no" etc/ssh/sshd_config.d/*.conf'

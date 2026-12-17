@@ -37,6 +37,8 @@ Shell scripts are checked with shellcheck and Python with pyflakes, both run by
 - Keep each PR to one change, and say what it does, why, and how you tested it:
   which tests you ran, and what you checked on a real Apple TV, if anything.
   Changes to what the box shows or plays are only really tested at a TV.
+- New functionality comes with a test in `tests/`, and a bug fix with one that
+  fails without the fix, where a test can show it.
 - Commit messages say why, not only what.
 - The CI's quick tests must pass.
 - Patches to linapple (in `patches/`) are offered under linapple's GPL-2.0;
