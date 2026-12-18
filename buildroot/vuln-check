@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""What the Buildroot image lacks that has been fixed, from public data.
+
+    buildroot/vuln-check > report.md      check (downloads; see below)
+    buildroot/vuln-check --record         after buildroot/build.sh: keep the
+                                          kernel's list of compiled files
+
+Exits 0 when there is nothing to act on, 1 when there is, 2 when the check
+itself failed. The report (Markdown) says what and why.
+
+What it checks, and where from:
+- Packages: Buildroot's own CVE check (make show-info, utils/generate-cyclonedx,
+  support/scripts/cve-check), which matches each target package's version
+  against the NVD (a mirror on GitHub, about 4 GB, kept in
+  out/buildroot/vuln/nvd). Host tools, and what Buildroot has already marked
+  as patched or not applicable, are left out; so is what buildroot/cve-ignore
+  explains (the NVD's version ranges are often wrong or wider than the code
+  built here). A CVE left over is something to look into.
+- The kernel: the kernel CVE team's own records (vulns.git on kernel.org, about
+  700 MB, out/buildroot/vuln/kernel), which name for each CVE the stable
+  releases that fix it and the files it touches. A CVE counts only if a file it
+  touches is one this kernel compiles or a header those include
+  (buildroot/kernel-sources.txt, from the build); a record naming no files
+  counts too.
+  Something to act on: a newer 6.18 release (kernel.org) with fixes for those.
+  For information only: CVEs no 6.18 release has fixed yet.
+- Buildroot: a newer point release of the pinned version (its git tags).
+
+For tests, every download can be replaced by a file: --sbom (cve-check's
+output), --kernel-vulns (a directory laid out like vulns.git),
+--kernel-releases (kernel.org's releases.json), --buildroot-tags (one tag a
+line); --ignore and --kernel-sources replace those two files.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.request
+
+if sys.version_info < (3, 11):
+    sys.exit("vuln-check: needs Python 3.11 or newer (this is %d.%d)" % sys.version_info[:2])
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+OUT = os.path.join(REPO, "out", "buildroot")
+DATA = os.path.join(OUT, "vuln")
+IGNORE = os.path.join(HERE, "cve-ignore")
+SOURCES = os.path.join(HERE, "kernel-sources.txt")
+NVD_URL = "https://github.com/fkie-cad/nvd-json-data-feeds/"
+KERNEL_VULNS_URL = "https://git.kernel.org/pub/scm/linux/security/vulns.git"
+KERNEL_RELEASES_URL = "https://www.kernel.org/releases.json"
+BUILDROOT_REPO = "https://gitlab.com/buildroot.org/buildroot.git"
+FIXED_STATES = ("resolved", "resolved_with_pedigree", "in_triage", "not_affected", "false_positive")
+
+
+class CheckFailed(Exception):
+    pass
+
+
+def ver(s):
+    return tuple(int(x) for x in re.findall(r"\d+", s))
+
+
+def run(cmd, **kw):
+    try:
+        return subprocess.run(cmd, check=True, stdout=subprocess.PIPE, **kw).stdout
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise CheckFailed("%s failed: %s" % (cmd[0], e))
+
+
+def shallow_clone(url, path):
+    """A copy of url's default branch at path, updated: only its last commit."""
+    if os.path.isdir(os.path.join(path, ".git")):
+        run(["git", "-C", path, "fetch", "-q", "--depth", "1", "origin"])
+        run(["git", "-C", path, "reset", "-q", "--hard", "FETCH_HEAD"])
+    else:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        run(["git", "clone", "-q", "--depth", "1", url, path])
+
+
+def buildroot_tag():
+    with open(os.path.join(HERE, "build.sh")) as f:
+        m = re.search(r"^BUILDROOT_TAG=(\S+)$", f.read(), re.M)
+    if not m:
+        raise CheckFailed("no BUILDROOT_TAG in buildroot/build.sh")
+    return m.group(1)
+
+
+def make_sbom():
+    """Buildroot's SBOM of the image's configuration, with the NVD's matches."""
+    # cve-check imports distutils, which Python 3.12 dropped; setuptools brings it back.
+    if subprocess.run([sys.executable, "-c", "import distutils.version"], capture_output=True).returncode:
+        raise CheckFailed("Buildroot's cve-check needs distutils: install python3-setuptools")
+    info = run([os.path.join(HERE, "build.sh"), "make", "-s", "show-info"], cwd=REPO)
+    src = os.path.join(OUT, "src")
+    sbom = run([sys.executable, os.path.join(src, "utils", "generate-cyclonedx")], input=info)
+    nvd = os.path.join(DATA, "nvd")
+    # cve-check clones the whole history (about 9 GB) when it finds nothing;
+    # it only pulls into a clone that is there.
+    shallow_clone(NVD_URL, os.path.join(nvd, "git"))
+    out = run([sys.executable, os.path.join(src, "support", "scripts", "cve-check"),
+               "--nvd-path", nvd], input=sbom)
+    return json.loads(out)
+
+
+def read_ignore(path):
+    """buildroot/cve-ignore: 'CVE-ID PACKAGE REASON...' lines, # comments."""
+    ignore = {}
+    with open(path) as f:
+        for n, line in enumerate(f, 1):
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split(None, 2)
+            if len(parts) < 3 or not re.fullmatch(r"CVE-\d{4}-\d+", parts[0]):
+                raise CheckFailed("%s:%d: want 'CVE-ID PACKAGE REASON'" % (path, n))
+            ignore[(parts[0], parts[1])] = parts[2]
+    return ignore
+
+
+def package_findings(sbom, ignore, used):
+    """Target packages' CVEs that nothing explains: [(cve, name, version, severity, text)]."""
+    comps = {c["bom-ref"]: c for c in sbom.get("components", [])}
+    found = []
+    for v in sbom.get("vulnerabilities", []):
+        if v.get("analysis", {}).get("state") in FIXED_STATES:
+            continue
+        sev = "/".join(sorted({r["severity"] for r in v.get("ratings", []) if r.get("severity")})) or "unrated"
+        text = " ".join((v.get("description") or "").split())[:160]
+        for a in v.get("affects", []):
+            c = comps.get(a.get("ref"), {})
+            if c.get("scope") == "excluded" or c.get("name") in (None, "linux", "linux-headers"):
+                continue
+            if (v["id"], c["name"]) in ignore:
+                used.add((v["id"], c["name"]))
+                continue
+            found.append((v["id"], c["name"], c.get("version", "?"), sev, text))
+    return sorted(set(found))
+
+
+def in_range(e, v):
+    x = ver(e["version"])
+    if "lessThan" in e:
+        return x <= v < ver(e["lessThan"])
+    le = e.get("lessThanOrEqual")
+    if le == "*":
+        return v >= x
+    if le and le.endswith(".*"):
+        branch = ver(le[:-2])
+        return v[:len(branch)] == branch and v >= x
+    return v == x
+
+
+def kernel_status(affected, v):
+    """Whether the CNA record says version v is affected; and, if so, the first
+    release of v's own series (6.18.N) that fixes it, if any."""
+    bad = False
+    for a in affected:
+        es = [e for e in a.get("versions", [])
+              if e.get("versionType") in ("semver", "original_commit_for_fix")]
+        if not es:
+            continue
+        if a.get("defaultStatus") == "affected":
+            if not any(e["status"] == "unaffected" and in_range(e, v) for e in es):
+                bad = True
+        elif any(e["status"] == "affected" and in_range(e, v) for e in es):
+            bad = True
+    if not bad:
+        return False, None
+    series = "%d.%d.*" % v[:2]
+    fixes = [ver(e["version"]) for a in affected for e in a.get("versions", [])
+             if e.get("status") == "unaffected" and e.get("lessThanOrEqual") == series]
+    return True, min(fixes) if fixes else None
+
+
+def kernel_findings(vulns, v, compiled, ignore, used):
+    """[(cve, fixed_in or None, files, summary)] for CVEs that affect v and
+    touch what this kernel builds."""
+    found = []
+    top = os.path.join(vulns, "cve", "published")
+    if not os.path.isdir(top):
+        raise CheckFailed("%s isn't the kernel's vulns.git" % vulns)
+    for year in sorted(os.listdir(top)):
+        if not os.path.isdir(os.path.join(top, year)):
+            continue
+        for name in sorted(os.listdir(os.path.join(top, year))):
+            if not name.endswith(".json"):
+                continue
+            with open(os.path.join(top, year, name)) as f:
+                cna = json.load(f)["containers"]["cna"]
+            affected = cna.get("affected", [])
+            hit, fixed_in = kernel_status(affected, v)
+            if not hit:
+                continue
+            files = sorted({p for a in affected for p in a.get("programFiles", [])})
+            ours = [p for p in files if p in compiled]
+            if files and not ours:
+                continue
+            cve = name[:-5]
+            if (cve, "linux") in ignore:
+                used.add((cve, "linux"))
+                continue
+            desc = cna.get("descriptions", [{}])[0].get("value", "").split("\n")
+            summary = (desc[2] if len(desc) > 2 and desc[2] else desc[0])[:120]
+            found.append((cve, fixed_in, ours or files, summary))
+    return found
+
+
+def newest_kernel(releases, v):
+    series = "%d.%d." % v[:2]
+    for r in releases.get("releases", []):
+        if r.get("version", "").startswith(series):
+            return ver(r["version"]), r.get("iseol", False)
+    return None, True
+
+
+def newest_buildroot(tags, ours):
+    same = [t for t in tags if t == ours or t.startswith(ours + ".")]
+    return max(same, key=ver) if same else ours
+
+
+def report(args):
+    ignore = read_ignore(args.ignore)
+    used = set()
+    if args.sbom:
+        with open(args.sbom) as f:
+            sbom = json.load(f)
+    else:
+        sbom = make_sbom()
+    linux = [c for c in sbom.get("components", []) if c.get("name") == "linux" and c.get("scope") != "excluded"]
+    if not linux:
+        raise CheckFailed("the SBOM has no kernel")
+    kv = ver(linux[0]["version"])
+    kname = ".".join(map(str, kv))
+
+    vulns = args.kernel_vulns
+    if not vulns:
+        vulns = os.path.join(DATA, "kernel")
+        shallow_clone(KERNEL_VULNS_URL, vulns)
+    with open(args.kernel_sources) as f:
+        compiled = {line.strip() for line in f if line.strip()}
+    if args.kernel_releases:
+        with open(args.kernel_releases) as f:
+            releases = json.load(f)
+    else:
+        with urllib.request.urlopen(KERNEL_RELEASES_URL, timeout=60) as r:
+            releases = json.load(r)
+    tag = buildroot_tag()
+    if args.buildroot_tags:
+        with open(args.buildroot_tags) as f:
+            tags = [t.strip() for t in f if t.strip()]
+    else:
+        out = run(["git", "ls-remote", "--tags", "--refs", BUILDROOT_REPO, tag + "*"]).decode()
+        tags = [line.rsplit("/", 1)[-1] for line in out.splitlines()]
+
+    packages = package_findings(sbom, ignore, used)
+    kernel = kernel_findings(vulns, kv, compiled, ignore, used)
+    newest, eol = newest_kernel(releases, kv)
+    newer_br = newest_buildroot(tags, tag)
+    fixable = [k for k in kernel if k[1] and newest and k[1] <= newest]
+    unfixed = [k for k in kernel if not (k[1] and newest and k[1] <= newest)]
+
+    act = []
+    if newest and newest > kv:
+        act.append("- **Kernel %s is out** (the image has %s)%s" % (
+            ".".join(map(str, newest)), kname,
+            ": it fixes %d CVE%s in what this kernel builds:" % (len(fixable), "" if len(fixable) == 1 else "s")
+            if fixable else "; none of its CVE fixes touch what this kernel builds."))
+        for cve, fixed_in, files, summary in fixable:
+            act.append("  - %s (%s): %s (%s)" % (cve, ".".join(map(str, fixed_in)), summary, ", ".join(files[:3])))
+    if eol or not newest:
+        act.append("- **The %d.%d series is no longer maintained** (kernel.org): move to a current long-term series." % kv[:2])
+    if newer_br != tag:
+        act.append("- **Buildroot %s is out** (the image is built from %s): its package updates may carry security fixes." % (newer_br, tag))
+    for cve, name, version, sev, text in packages:
+        act.append("- **%s** in %s %s (%s): %s" % (cve, name, version, sev, text))
+
+    print("# Buildroot image: vulnerability check\n")
+    print("Buildroot %s, kernel %s, %d target packages.\n" % (
+        tag, kname, sum(1 for c in sbom.get("components", []) if c.get("scope") != "excluded")))
+    print("## To act on\n")
+    print("\n".join(act) if act else "Nothing.")
+    print("\n## For information\n")
+    print("Kernel CVEs that no %d.%d release fixes yet, touching what this kernel builds: %d."
+          % (kv[:2] + (len(unfixed),)))
+    for cve, _, files, summary in unfixed:
+        print("- %s: %s (%s)" % (cve, summary, ", ".join(files[:3])))
+    print("\nExplained in buildroot/cve-ignore: %d." % len(used))
+    stale = sorted(set(ignore) - used)
+    if stale:
+        print("\nIn buildroot/cve-ignore but no longer found (the line can go):")
+        for cve, name in stale:
+            print("- %s %s" % (cve, name))
+    return 1 if act else 0
+
+
+def record():
+    src = os.path.join(OUT, "kernel-sources.txt")
+    if not os.path.isfile(src):
+        sys.exit("vuln-check: no %s (buildroot/build.sh writes it)" % src)
+    shutil.copyfile(src, SOURCES)
+    print("kernel-sources.txt: %d files" % sum(1 for _ in open(SOURCES)))
+    return 0
+
+
+def main():
+    p = argparse.ArgumentParser(description="What the Buildroot image lacks that has been fixed.")
+    p.add_argument("--record", action="store_true", help="copy the build's list of compiled kernel files")
+    p.add_argument("--sbom", help="cve-check's output instead of running it")
+    p.add_argument("--kernel-vulns", help="a copy of the kernel's vulns.git instead of downloading it")
+    p.add_argument("--kernel-releases", help="kernel.org's releases.json instead of downloading it")
+    p.add_argument("--buildroot-tags", help="Buildroot's tags, one a line, instead of asking its repository")
+    p.add_argument("--ignore", default=IGNORE, help="instead of buildroot/cve-ignore")
+    p.add_argument("--kernel-sources", default=SOURCES, help="instead of buildroot/kernel-sources.txt")
+    args = p.parse_args()
+    if args.record:
+        return record()
+    try:
+        return report(args)
+    except (CheckFailed, OSError, ValueError, KeyError) as e:
+        print("vuln-check: %s" % e, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

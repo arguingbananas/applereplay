@@ -1,0 +1,78 @@
+# Weekly: has anything been fixed that the Buildroot image lacks? Runs
+# buildroot/vuln-check, which needs no build: Buildroot's configuration (make
+# show-info), the NVD (a mirror on GitHub, about 4 GB), the kernel CVE team's
+# records (about 700 MB), kernel.org's release list and Buildroot's tags. See
+# the script for what counts. When there is something to act on it opens an
+# issue, or updates the open one, and the run fails; when there is nothing
+# left it closes the issue.
+name: Buildroot vulnerability check
+
+on:
+  schedule:
+    - cron: '41 6 * * 1'    # Mondays, 06:41 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - buildroot/**
+      - .github/workflows/buildroot-vulnerabilities.yml
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: buildroot-vulnerability-check
+  cancel-in-progress: false
+
+jobs:
+  buildroot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TITLE: Fixes the Buildroot image lacks
+      GH_TOKEN: ${{ github.token }}
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      # By full SHA, so the code that runs can't change under the same name;
+      # Dependabot (github-actions) proposes updates.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # What buildroot/build.sh checks for, and setuptools for the distutils
+      # that Buildroot's cve-check imports (gone from Python 3.12).
+      - name: Install what the check needs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends cpio rsync bc file unzip python3-setuptools
+
+      - name: Check
+        id: check
+        run: |
+          status=0
+          buildroot/vuln-check > report.md || status=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          # 2 means the check didn't run; don't touch the issue on that.
+          [ "$status" -ne 2 ]
+
+      - name: Open, update or close the issue
+        run: |
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+              --search "in:title \"$TITLE\"" --json number,title \
+              --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")
+          if [ "${{ steps.check.outputs.status }}" = 1 ]; then
+              if [ -n "$number" ]; then
+                  gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file report.md
+              else
+                  gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file report.md
+              fi
+          elif [ -n "$number" ]; then
+              gh issue close "$number" --repo "$GITHUB_REPOSITORY" \
+                  --comment "Nothing left to act on: see the latest run's summary."
+          fi
+
+      - name: Fail when there is something to act on
+        if: steps.check.outputs.status == '1'
+        run: exit 1
