@@ -16,7 +16,7 @@ cd "$R" || exit 1
 
 # shellcheck disable=SC3013 # dash and bash have -nt
 newer=$(cd "$PROJECT" && git ls-files buildroot overlay tools/fps logo/BootLogo.png |
-    grep -vE '^buildroot/(mkimage|qemu)\.sh$|\.md$' |
+    grep -vE '^buildroot/((mkimage|qemu)\.sh|vuln-check|cve-ignore|kernel-sources\.txt)$|\.md$' |
     while read -r f; do [ "$f" -nt out/buildroot/rootfs.tar ] && echo "$f"; done)
 check "out/buildroot/rootfs.tar is newer than its inputs (else run buildroot/build.sh)" \
     sh -c '[ -z "$1" ] || { echo "changed since the build: $1"; exit 1; }' sh "$(echo $newer)"
