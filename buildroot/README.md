@@ -110,10 +110,27 @@ on (57.8 GB, "USB DISK 3.0"), and a Kingston DataTraveler 3.0 (31 GB).
   idle, at bursts of writes that took about 6 s (Total Replay writes to its
   disk even in attract mode). From the USB 3.0 stick there were no freezes,
   so they were the stick's. boot.efi's logo was 11.6 s from either stick.
+- **Wi-Fi** (the same day, from the USB 3.0 stick). The 6.18 kernel's b43
+  drives the built-in BCM4321 with the same firmware as Debian (784.2); a scan
+  heard 11 networks. `tools/update-box wifi` and `wifi --check` work unchanged
+  (the `ifup` here starts wpa_supplicant): it joined a WPA2 network on 2.4 GHz
+  channel 1 at -42 dBm in about a second, and dhcpcd had an address 9 s
+  later, its route behind Ethernet's. With both connected, replies to the
+  Wi-Fi address still leave through Ethernet (its route comes first), so Wi-Fi
+  was measured with the cable out: pulled during attract mode, dhcpcd dropped
+  Ethernet's routes at once and the Wi-Fi address and applereplay.local kept
+  answering; 16 MB from the box in 9.4 s (1.7 MB/s; Debian measured 0.6 MB/s on
+  2026-12-03, same channel, another day); `sudo fps -s 40` during it, median
+  60, lowest 59, 65% idle; no b43 errors. A reboot without the cable (filmed):
+  Wi-Fi joined 19.5 s after the kernel started and had its address at 25.0 s,
+  the splash showed it, `systemd-analyze` 28.3 s, no failed services, Total
+  Replay's menu 46.6 s after the TV's signal, 10 s later than with the cable
+  (the splash waits for the address; Debian's cable-less boot took about 82 s
+  from power-on). The cable back in: Ethernet's address 6 s later, its route
+  first again.
 
 ## Not there yet
 
-- Wi-Fi, untried on the Apple TV.
 - The boot picture's bar doesn't fill up; it lights when the address is known
   (noticed at the TV: with the splash on screen for 12 s, a bar that fills
   would be worth having).
