@@ -4,7 +4,8 @@ A second way to build the Apple TV's system: not Debian 12 packages, but a small
 system compiled from source by [Buildroot](https://buildroot.org) 2026.11. It
 is a proof of concept for the time after Debian 12 (see "Kernel after bookworm"
 in [docs/NOTES.md](../docs/NOTES.md)); the Debian image in the repository's root
-is the one to use. **It has only been booted in QEMU, never on an Apple TV.**
+is the one to use. **It has booted on an Apple TV once (2026-12-18), from a
+slow stick; see "On the Apple TV" below.**
 
 What it is for:
 
@@ -71,10 +72,40 @@ rules, `wifi.txt`, sshd's settings. What differs:
 - One dhcpcd looks after both interfaces; there is no ifupdown.
 - systemd starts only what `10-applereplay.preset` names.
 
+## On the Apple TV
+
+First boot, 2026-12-18, from a Kingston DataTraveler 3.0 (31 GB) through the
+usual powered hub, Ethernet connected, no Wi-Fi network set:
+
+- **It works.** boot.efi hands over to the 6.18 kernel; no failed services;
+  Ethernet by DHCP and applereplay.local; the picture on the firmware's
+  1280x720 framebuffer with the write-combining MTRR, linapple at 980x672
+  (factor 1.75); HDMI sound; the pad as the joystick; the Apple Remote; Caps
+  Lock on at startup. Judged at the TV: picture, sound, pad, remote, Caps Lock
+  all fine. 40 of 238 MB of memory in use, 170 MB of the root partition.
+- **The firmware's part shrinks as hoped.** Timed from a phone video at 10
+  frames a second: boot.efi's logo for 11.6 s (29.1 s with the Debian image's
+  11.7 MB `mach_kernel`), and Total Replay's menu 49.4 s after the logo
+  appeared (56.2 s for Debian's 1.0.0). The logo stays on screen while the
+  kernel starts, without Debian's 5 s of black.
+- **Linux's part was slower, and so was the stick.** From the kernel's start
+  to the menu took about 38 s, against about 27 s on Debian: `systemd-analyze`
+  gave 3.7 s for the kernel but 30.8 s for userspace, most of it waiting on
+  the disk (the root partition's device 17.4 s, the journal flush 11.6 s,
+  the root's remount 3.6 s). Writes to this stick averaged 208 ms
+  (/proc/diskstats), where the USB 3.0 stick Debian is measured on averages
+  about 6 ms.
+- **Freezes.** `sudo fps -s 60`, twice: the median second 60 fps, but the
+  picture stopped for 2 to 5 seconds at a time (0 to 1 frames a second) with
+  the CPU 75% idle, at or near bursts of writes that took about 6 s each
+  (Total Replay writes to its disk even in attract mode). Most likely the
+  stick (Debian on a slow stick, see docs/NOTES.md, also crawled), but
+  unproven until this image runs from a fast stick.
+
 ## Not there yet
 
-- Anything on the Apple TV itself: boot.efi's hand-over to this kernel, the
-  screen, sound, Wi-Fi, the remote, 60 fps.
+- A fair comparison with Debian: the boot time and the freezes again, from a
+  fast stick; and Wi-Fi.
 - The boot picture's bar doesn't fill up; it lights when the address is known.
 - `tools/update-box` knows Debian packages and can't update this system yet.
 - A weekly vulnerability check. Buildroot's `make pkg-stats`, which
