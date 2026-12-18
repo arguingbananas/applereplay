@@ -70,6 +70,18 @@ br
 "$HERE/check-config" "$HERE/board/appletv1/linux.config" "$OUT"/output/build/linux-[0-9]*/.config
 "$HERE/check-config" "$HERE/board/appletv1/busybox.fragment" "$OUT"/output/build/busybox-[0-9]*/.config
 cp "$OUT/output/images/rootfs.tar" "$OUT/output/images/bzImage" "$OUT/"
+# The kernel's files this configuration compiles, and every header they
+# include (from kbuild's .cmd files), for vuln-check, which counts only the
+# CVEs touching them. `buildroot/vuln-check --record` keeps the list in
+# buildroot/kernel-sources.txt.
+(cd "$OUT"/output/build/linux-[0-9]* && {
+    find . -name '*.o' ! -name '*.mod.o' ! -name '.tmp*' | sed 's,^\./,,; s,\.o$,,' |
+        while read -r f; do
+            for e in c S; do if [ -f "$f.$e" ]; then echo "$f.$e"; fi; done
+        done
+    find . -name '.*.o.cmd' ! -name '.tmp*' ! -name '*.mod.o.cmd' -exec \
+        sed -n 's/^  \([A-Za-z0-9_./+-]*\.[chS]\) \\$/\1/p' {} +
+} | LC_ALL=C sort -u) > "$OUT/kernel-sources.txt"
 echo
 echo "Built $OUT/rootfs.tar ($(du -h "$OUT/rootfs.tar" | cut -f1)) and bzImage ($(du -h "$OUT/bzImage" | cut -f1))"
 echo "Next: buildroot/mkimage.sh"

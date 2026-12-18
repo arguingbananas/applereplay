@@ -49,6 +49,44 @@ Write it to a **spare** stick (2 GB or more):
 sudo bmaptool copy out/buildroot/applereplay.img /dev/sdX && sudo sgdisk -e /dev/sdX
 ```
 
+## Vulnerabilities
+
+Debian's tools (debsecan, the security tracker) don't apply here, so
+`buildroot/vuln-check` does their job from public data, with no build:
+
+```sh
+buildroot/vuln-check > report.md    # exit 0: nothing to act on; 1: something; 2: it failed
+```
+
+It needs what `build.sh` needs (to configure Buildroot, not to build), and
+python3-setuptools on Python 3.12 or newer: Buildroot's cve-check imports
+distutils.
+
+- **Packages:** Buildroot's own check (`make show-info`, `utils/generate-cyclonedx`,
+  `support/scripts/cve-check`) matches each package's version against the NVD
+  (a mirror on GitHub, about 4 GB the first time, kept in `out/buildroot/vuln`).
+  Host tools and the CVEs Buildroot marks as patched are left out, and so is
+  what [`cve-ignore`](cve-ignore) explains, one line and a reason each: the
+  NVD's version ranges are often wrong or open-ended, and some CVEs are in code
+  not built here. Anything else is reported.
+- **The kernel:** the kernel CVE team's own records (vulns.git, about 700 MB),
+  which say for each CVE which stable releases fix it and which files it
+  touches. Only CVEs touching what this kernel compiles count: the files and
+  every header they include, from the build (`kernel-sources.txt`, written by
+  `build.sh`; keep it with `buildroot/vuln-check --record`). A newer 6.18
+  release with such fixes is reported; CVEs no 6.18 release has fixed yet are
+  listed for information.
+- **Buildroot:** a newer point release of the pinned version.
+
+A GitHub workflow (`.github/workflows/buildroot-vulnerabilities.yml`) runs it
+every Monday and keeps an issue, "Fixes the Buildroot image lacks", open while
+there is something to act on. The first run, 2026-12-18 (kernel 6.18.68,
+Buildroot 2026.11, both the newest): nothing to act on; 16 package CVEs
+explained in `cve-ignore` (5 already fixed in the versions built, 6 in code not
+built or not used, 5 low: a local denial of service in avahi and BusyBox crashes
+on crafted scripts); 45 kernel CVEs that no 6.18 release fixes yet, about 20 of
+them in BPF.
+
 ## How it is put together
 
 | File | What it does |
@@ -61,6 +99,7 @@ sudo bmaptool copy out/buildroot/applereplay.img /dev/sdX && sudo sgdisk -e /dev
 | `package/` | linapple (at `../build.sh`'s pin), `hda-verb` and the Wi-Fi card's firmware |
 | `mkimage.sh` | adds the private parts and makes the stick's image |
 | `qemu.sh` | boots the test image |
+| `vuln-check`, `cve-ignore`, `kernel-sources.txt` | what has been fixed that the image lacks (see Vulnerabilities) |
 
 What was proven at the TV on Debian is used unchanged: X on the firmware's
 framebuffer without a mode change, the write-combining and HDMI sound services,
@@ -135,6 +174,4 @@ on (57.8 GB, "USB DISK 3.0"), and a Kingston DataTraveler 3.0 (31 GB).
   (noticed at the TV: with the splash on screen for 12 s, a bar that fills
   would be worth having).
 - `tools/update-box` knows Debian packages and can't update this system yet.
-- A weekly vulnerability check. Buildroot's `make pkg-stats`, which
-  lists the known CVEs of each package, can take debsecan's place.
 - linapple-sdl1, `linux-perf` and the other debugging tools.
