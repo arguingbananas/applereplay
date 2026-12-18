@@ -4,8 +4,9 @@ A second way to build the Apple TV's system: not Debian 12 packages, but a small
 system compiled from source by [Buildroot](https://buildroot.org) 2026.11. It
 is a proof of concept for the time after Debian 12 (see "Kernel after bookworm"
 in [docs/NOTES.md](../docs/NOTES.md)); the Debian image in the repository's root
-is the one to use. **It has booted on an Apple TV once (2026-12-18), from a
-slow stick; see "On the Apple TV" below.**
+is the one to use. **It has run on an Apple TV (2026-12-18), passed the
+checks at the TV, and reached Total Replay 23 s sooner than the Debian image;
+see "On the Apple TV" below.**
 
 What it is for:
 
@@ -74,39 +75,48 @@ rules, `wifi.txt`, sshd's settings. What differs:
 
 ## On the Apple TV
 
-First boot, 2026-12-18, from a Kingston DataTraveler 3.0 (31 GB) through the
-usual powered hub, Ethernet connected, no Wi-Fi network set:
+Tried 2026-12-18 from two sticks through the usual powered hub, Ethernet
+connected, no Wi-Fi network set: the USB 3.0 stick the Debian image is measured
+on (57.8 GB, "USB DISK 3.0"), and a Kingston DataTraveler 3.0 (31 GB).
 
 - **It works.** boot.efi hands over to the 6.18 kernel; no failed services;
   Ethernet by DHCP and applereplay.local; the picture on the firmware's
   1280x720 framebuffer with the write-combining MTRR, linapple at 980x672
   (factor 1.75); HDMI sound; the pad as the joystick; the Apple Remote; Caps
-  Lock on at startup. Judged at the TV: picture, sound, pad, remote, Caps Lock
-  all fine. 40 of 238 MB of memory in use, 170 MB of the root partition.
-- **The firmware's part shrinks as hoped.** Timed from a phone video at 10
-  frames a second: boot.efi's logo for 11.6 s (29.1 s with the Debian image's
-  11.7 MB `mach_kernel`), and Total Replay's menu 49.4 s after the logo
-  appeared (56.2 s for Debian's 1.0.0). The logo stays on screen while the
-  kernel starts, without Debian's 5 s of black.
-- **Linux's part was slower, and so was the stick.** From the kernel's start
-  to the menu took about 38 s, against about 27 s on Debian: `systemd-analyze`
-  gave 3.7 s for the kernel but 30.8 s for userspace, most of it waiting on
-  the disk (the root partition's device 17.4 s, the journal flush 11.6 s,
-  the root's remount 3.6 s). Writes to this stick averaged 208 ms
-  (/proc/diskstats), where the USB 3.0 stick Debian is measured on averages
-  about 6 ms.
-- **Freezes.** `sudo fps -s 60`, twice: the median second 60 fps, but the
-  picture stopped for 2 to 5 seconds at a time (0 to 1 frames a second) with
-  the CPU 75% idle, at or near bursts of writes that took about 6 s each
-  (Total Replay writes to its disk even in attract mode). Most likely the
-  stick (Debian on a slow stick, see docs/NOTES.md, also crawled), but
-  unproven until this image runs from a fast stick.
+  Lock on at startup; the shutdown screen at power-off. Judged at the TV:
+  picture, sound, pad, remote, Caps Lock all fine. 40 of 238 MB of memory in
+  use, 170 MB of the root partition.
+- **The boot, from the USB 3.0 stick** (timed from phone videos at 10 frames
+  a second, against the Debian 1.0.0 image on the same stick):
+
+  | | Debian 1.0.0 | Buildroot |
+  |---|---|---|
+  | boot.efi's logo (the firmware reading `mach_kernel`) | 29.1 s | 11.5 s |
+  | kernel start to Total Replay's menu | about 27 s | about 22 s |
+  | logo to Total Replay's menu | 56.2 s | 33.5 s |
+  | TV signal to Total Replay's menu | 59.3 s | 36.9 s |
+
+  `systemd-analyze`: 18.5 s (3.8 s kernel, 14.7 s userspace). The logo stays
+  on screen while the kernel starts, without Debian's 5 s of black; the splash
+  shows for 12.4 s, with the address near its end.
+- **Speed, from the USB 3.0 stick:** `sudo fps -s 60`, twice, in attract mode:
+  the median second 60 fps both times, the lowest 59 and 49 (short dips to
+  49-55 every 10 s or so in heavy attract scenes, as on Debian), the CPU
+  60-68% idle.
+- **The slow stick.** The Kingston's writes averaged 208 ms (/proc/diskstats;
+  26 ms on the USB 3.0 stick). From it, Linux took about 38 s from the
+  kernel's start to the menu (`systemd-analyze` 34.5 s, most of it waiting on
+  the disk), and the picture froze for 2 to 5 seconds at a time with the CPU
+  idle, at bursts of writes that took about 6 s (Total Replay writes to its
+  disk even in attract mode). From the USB 3.0 stick there were no freezes,
+  so they were the stick's. boot.efi's logo was 11.6 s from either stick.
 
 ## Not there yet
 
-- A fair comparison with Debian: the boot time and the freezes again, from a
-  fast stick; and Wi-Fi.
-- The boot picture's bar doesn't fill up; it lights when the address is known.
+- Wi-Fi, untried on the Apple TV.
+- The boot picture's bar doesn't fill up; it lights when the address is known
+  (noticed at the TV: with the splash on screen for 12 s, a bar that fills
+  would be worth having).
 - `tools/update-box` knows Debian packages and can't update this system yet.
 - A weekly vulnerability check. Buildroot's `make pkg-stats`, which
   lists the known CVEs of each package, can take debsecan's place.
