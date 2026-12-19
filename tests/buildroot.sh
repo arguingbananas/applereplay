@@ -171,6 +171,9 @@ check "only the stick's disk exists; the system (A) is on it, read-only, and /va
 check "the first boot filled /var: the saves and the home directory are apple's" vm '
     [ "$(stat -c %U:%a /var/games/apple2/total-replay.hdv)" = apple:644 ] &&
     [ "$(stat -c %U:%a /home/apple)" = apple:750 ] && [ -d /var/log/journal/"$(cat /etc/machine-id)" ]'
+check "the boot picture's bar ran, and its time is kept for the next boot" vm '
+    [ "$(systemctl show -P Result -P ActiveState applereplay-progress | tr "\n" " ")" = "success inactive " ] &&
+    t=$(cat /var/lib/applereplay/splash-time) && echo "$t" && [ "$t" -gt 100 ] && [ "$t" -lt 12000 ]'
 check "avahi announces applereplay.local" vm '
     [ "$(busctl call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn)" = "s \"applereplay.local\"" ]'
 echo "  note  $(vm systemd-analyze | head -1)"

@@ -37,4 +37,4 @@ jobs:
           sudo apt-get install -y -qq shellcheck pyflakes3
 
       - name: Run the tests
-        run: tests/run static screen-factor keys buildroot-vuln
+        run: tests/run static screen-factor keys buildroot-vuln buildroot-splash

@@ -1,6 +1,7 @@
 # What starts on this box: these and nothing else. Buildroot's default is to
 # enable every service a package installs.
 enable applereplay-splash.service
+enable applereplay-progress.service
 enable applereplay-address.service
 enable applereplay-fb-wc.service
 enable applereplay-hdmi-audio.service
