@@ -97,3 +97,24 @@ check "buildroot/cve-ignore: every line is CVE-ID PACKAGE REASON" sh -c '
 check "buildroot/kernel-sources.txt: sorted kernel paths, .c files and headers among them" sh -c '
     LC_ALL=C sort -c "$1" && grep -q "^kernel/fork.c$" "$1" && grep -q "^include/linux/sched.h$" "$1" &&
     ! grep -vE "^[A-Za-z0-9_./+-]+\.[chS]$" "$1"' sh "$PROJECT/buildroot/kernel-sources.txt"
+check "buildroot/packages: name and version lines, sorted, with the kernel the configuration names" sh -c '
+    ! grep -vE "^[A-Za-z0-9_.+-]+ [^ ]+$" "$1/packages" && cut -d" " -f1 "$1/packages" | LC_ALL=C sort -c &&
+    k=$(sed -n "s/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=\"\(.*\)\"/\1/p" "$1/configs/applereplay_defconfig") &&
+    grep -qx "linux $k" "$1/packages"' sh "$PROJECT/buildroot"
+
+# --image: a system's own list. cve-ignore's reasons are about the recorded
+# versions: foo 1.0 is the recorded one, so 1004 stays explained; on a system
+# with foo 0.9 it must be reported. The Buildroot release is the image's.
+mkdir -p img
+echo 'APPLEREPLAY_SYSTEM=buildroot-2026.08' > img/applereplay-release
+echo 'foo 1.0' > packages
+image() {
+    echo "{\"foo\": {\"version\": \"$1\"}, \"linux\": {\"version\": \"6.18.10\"}}" | gzip > img/show-info.json.gz
+    vc --image img --packages packages --kernel-releases releases-same.json --buildroot-tags tags-new > "report-img-$1.md"
+}
+image 1.0
+image 0.9
+check "--image: cve-ignore counts only for the versions it was written about" sh -c '
+    ! grep -q "CVE-2026-1004\*\*" report-img-1.0.md && grep -q "CVE-2026-1004\*\*" report-img-0.9.md'
+check "--image: the newer point release is judged from that system's own Buildroot release" sh -c '
+    grep -q "Buildroot 2026.08.3 is out\*\* (the image is built from 2026.08)" report-img-1.0.md'

@@ -13,6 +13,8 @@
 #                                      except the kernel (it boots the one in
 #                                      mach_kernel: see kernel below), and
 #                                      make the swaps in tools/package-swaps
+#                                      (the Buildroot system: --check only, from
+#                                      public data; it is updated as a whole)
 #   tools/update-box overlay --check [host]
 #                                      which of overlay/'s files differ on the
 #                                      box, and what each change would need
@@ -327,9 +329,35 @@ kernel_behind() {
     esac
 }
 
+# The Buildroot system's packages can't be upgraded one by one (its system
+# partition is read-only and made as a whole), but it carries the list of what
+# is in it, so what it lacks can be told: that system, not the repository's.
+packages_buildroot() {
+    [ -n "$check_only" ] ||
+        die "$host runs the Buildroot system, which is updated as a whole: buildroot/build.sh, buildroot/mkimage.sh, tools/update-box system"
+    d=$OUT/test/box-system
+    rm -rf "$d" && mkdir -p "$d"
+    box cat /etc/applereplay-release > "$d/applereplay-release" || die "can't read $host's release file"
+    box cat /usr/share/applereplay/show-info.json.gz > "$d/show-info.json.gz" 2>/dev/null && [ -s "$d/show-info.json.gz" ] ||
+        die "$host's system has no package list (made before 2026-12-19): tools/update-box system brings one that has"
+    gzip -t "$d/show-info.json.gz" 2>/dev/null || die "$host's package list didn't arrive whole; try again"
+    echo "Checking what $host runs against the published vulnerabilities (the first time downloads about 5 GB)..."
+    st=0
+    "${UPDATE_BOX_VULN:-$PROJECT/buildroot/vuln-check}" --image "$d" || st=$?
+    case $st in
+    0) echo "packages: nothing to act on" ;;
+    1) echo "  -> when the repository has the fix: buildroot/build.sh, buildroot/mkimage.sh, tools/update-box system"; return 1 ;;
+    *) die "the check itself failed (see above)" ;;
+    esac
+}
+
 packages() {
     mkdir -p "$OUT/test"   # for the box's package list, below
     list=$(swaps) || exit 1
+    if is_buildroot "$(box cat /etc/applereplay-release 2>/dev/null)"; then
+        packages_buildroot
+        return
+    fi
     debian_only
     box true || die "can't reach $host"
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"

@@ -169,3 +169,9 @@ done
     if [ -f "$T/usr/lib/firmware/b43/ucode11.fw" ]; then echo WIFI_FIRMWARE=b43; else echo WIFI_FIRMWARE=none; fi
 } > "$T/etc/applereplay-release"
 cat "$T/etc/applereplay-release"
+# And what is in it, for tests/box.sh and tools/update-box packages --check.
+for f in "${APPLEREPLAY_PACKAGES:-}" "${APPLEREPLAY_SHOW_INFO:-}"; do
+    [ -s "$f" ] || die "no package list: run it through buildroot/build.sh"
+done
+install -m 644 "$APPLEREPLAY_PACKAGES" "$T/usr/share/applereplay/packages"
+gzip -9n < "$APPLEREPLAY_SHOW_INFO" > "$T/usr/share/applereplay/show-info.json.gz"
