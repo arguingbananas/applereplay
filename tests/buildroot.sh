@@ -79,6 +79,18 @@ check "in it, the saves directory and the home directory are apple's, and nothin
     echo "$t" | grep -qE "^drwxr-x--- 1000/1000 .* \./usr/share/factory/var/home/apple/\$" &&
     ! echo "$t" | grep -E "^d.......w[^t] .* \./(usr/share/factory/)?var/"' sh "$B/rootfs.tar"
 
+# The image's own nft and systemd check its rules and units. A user namespace
+# with root's rights in it is needed, which Ubuntu's AppArmor can refuse.
+if unshare -rn true 2>/dev/null; then
+    check "the image's nft accepts its firewall rules (nft -c)" \
+        unshare -rn --root="$R" /usr/sbin/nft -c -f /etc/nftables.conf
+else
+    echo "  skip  nft -c (this system doesn't let unshare make a user namespace)"
+fi
+check "the image's systemd finds nothing wrong in its units (systemd-analyze verify)" sh -c '
+    out=$(bwrap --bind . / --proc /proc --dev /dev --tmpfs /run --unshare-all /bin/sh -c \
+        "systemd-analyze verify --man=no /etc/systemd/system/*.service" 2>&1) && [ -z "$out" ] || { echo "$out"; exit 1; }'
+
 # --- What starts
 check "the services that start are exactly the preset's" sh -c '
     find etc/systemd/system -path "*.wants/*" -o -path "*.requires/*" | sed "s,.*/,," | sort -u > ../enabled
@@ -165,9 +177,11 @@ check "sudo works for apple over SSH, and not inside the kiosk's session" vm '
     sudo -n true && grep -q "^NoNewPrivs:.*1" /proc/$(pidof linapple-sdl2)/status'
 check "the firewall is loaded: everything dropped but what it names" vm '
     sudo nft list ruleset | grep -q "hook input.*policy drop"'
-check "listening: sshd, avahi and dhcpcd only" vm '
-    l=$(sudo netstat -lntup 2>/dev/null | grep -E "^(tcp|udp)" | sed "s,.*/,,; s/[: ].*//" | sort -u); echo "$l"
-    ! echo "$l" | grep -vE "^(sshd|avahi-daemon|dhcpcd)$" | grep .'
+# BusyBox's netstat can't name programs; the ports say enough: 22 sshd, 5353
+# avahi, 68 dhcpcd. The list must hold sshd, so it can't pass by being empty.
+check "listening: SSH, mDNS and DHCP only" vm '
+    l=$(sudo netstat -lntu | awk "/^(tcp|udp)/ { sub(/.*:/, \"\", \$4); print \$1, \$4 }" | sort -u); echo "$l"
+    echo "$l" | grep -qx "tcp 22" && ! echo "$l" | grep -vxE "tcp 22|udp (68|5353)" | grep .'
 check "no IPv6" vm '[ ! -e /proc/net/if_inet6 ]'
 check "only the stick's disk exists; the system (A) is on it, read-only, and /var on its data partition" vm '
     ls /sys/block | grep -v "^sda$" | { ! grep .; } &&
