@@ -50,6 +50,20 @@ cat > kv/cve/published/2026/CVE-2026-2005.json <<'EOF'
 {"containers": {"cna": {"descriptions": [{"value": "new in 7.0"}], "affected": [{"defaultStatus": "affected",
  "programFiles": ["kernel/fork.c"], "versions": [{"version": "0", "lessThan": "7.0", "status": "unaffected", "versionType": "semver"}]}]}}}
 EOF
+# As the newer records are written: one part gives every range from 0, one the
+# fixed release of each series. Fixed in 6.18.5 (2006: not ours any more) and
+# in 6.18.12 (2007: ours until then).
+for c in 2006:6.18.5 2007:6.18.12; do
+    cat > "kv/cve/published/2026/CVE-2026-${c%%:*}.json" <<EOF
+{"containers": {"cna": {"descriptions": [{"value": "ranges from 0"}], "affected": [
+ {"defaultStatus": "unaffected", "programFiles": ["kernel/fork.c"], "versions": [
+  {"version": "0", "lessThan": "${c#*:}", "status": "affected", "versionType": "semver"},
+  {"version": "0", "lessThan": "7.0.4", "status": "affected", "versionType": "semver"}]},
+ {"defaultStatus": "affected", "programFiles": ["kernel/fork.c"], "versions": [
+  {"version": "${c#*:}", "lessThanOrEqual": "6.18.*", "status": "unaffected", "versionType": "semver"},
+  {"version": "7.0.4", "lessThanOrEqual": "7.0.*", "status": "unaffected", "versionType": "semver"}]}]}}}
+EOF
+done
 echo '{"releases": [{"moniker": "longterm", "version": "6.18.12", "iseol": false}]}' > releases-new.json
 echo '{"releases": [{"moniker": "longterm", "version": "6.18.10", "iseol": false}]}' > releases-same.json
 printf '2026.11\n2026.11.1\n2026.08.3\n' > tags-new
@@ -62,7 +76,8 @@ check "with a newer kernel and Buildroot out, it says to act (exit 1)" sh -c '[ 
 check "the newer 6.18 release, with the fix it brings for a file this kernel builds" sh -c '
     grep -q "Kernel 6.18.12 is out" report-new.md && grep -q "CVE-2026-2001 (6.18.12)" report-new.md'
 check "kernel CVEs in files not built, already fixed, or newer than 6.18 are left out" sh -c '
-    ! grep -E "CVE-2026-200[245]" report-new.md'
+    ! grep -E "CVE-2026-200[2456]" report-new.md'
+check "a record with ranges from 0 counts until its 6.18 release" grep -q "CVE-2026-2007 (6.18.12)" report-new.md
 check "a kernel CVE no 6.18 release fixes is listed for information, through a header" sh -c '
     sed -n "/For information/,\$p" report-new.md | grep -q "CVE-2026-2003"'
 check "the newer Buildroot point release" grep -q "Buildroot 2026.11.1 is out" report-new.md

@@ -184,6 +184,12 @@ def in_range(e, v):
 def kernel_status(affected, v):
     """Whether the CNA record says version v is affected; and, if so, the first
     release of v's own series (6.18.N) that fixes it, if any."""
+    # A series' own "unaffected from 6.18.N" settles it, whichever part of the
+    # record it is in: another part may say "affected, 0 to 7.0.4", for the
+    # series without a fix of their own.
+    if any(e.get("status") == "unaffected" and e.get("versionType") == "semver" and in_range(e, v)
+           for a in affected for e in a.get("versions", [])):
+        return False, None
     bad = False
     for a in affected:
         es = [e for e in a.get("versions", [])
