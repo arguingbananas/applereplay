@@ -104,7 +104,7 @@ br -s show-info > "$OUT/show-info.json"
 python3 -I -c '
 import json, sys
 for name, p in sorted(json.load(sys.stdin).items()):
-    if p.get("install_target") and not p.get("virtual"):
+    if p.get("type") == "target" and not p.get("virtual"):
         print(name, p.get("version") or "-")
 ' < "$OUT/show-info.json" > "$OUT/packages"
 grep -q '^linux ' "$OUT/packages" || die "no kernel in Buildroot's show-info"
