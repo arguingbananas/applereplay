@@ -43,11 +43,66 @@ buildroot/qemu.sh
 TEST_QEMU=1 tests/run buildroot
 ```
 
-Write it to a **spare** stick (2 GB or more):
+Write it to a **spare** stick (4 GB or more):
 
 ```sh
 sudo bmaptool copy out/buildroot/applereplay.img /dev/sdX && sudo sgdisk -e /dev/sdX
 ```
+
+## Updates
+
+Like a motherboard with a backup BIOS, the stick holds two systems and boots
+one; an update goes into the other, and the one that ran before stays as it
+was, to go back to.
+
+| Partition | What it holds |
+|---|---|
+| 1 `boot` (511 MB, FAT) | boot.efi, `mach_kernel` and the boot flags, which name the system to boot |
+| 2 `applereplay-a` (1 GB) | a system: everything but what changes while it runs; read-only |
+| 3 `applereplay-b` (1 GB) | the other system (empty on a new stick) |
+| 4 `applereplay-data` (512 MB) | `/var`: Total Replay's saves, apple's home, the Wi-Fi network set over SSH, the journal, systemd's state |
+
+```sh
+buildroot/build.sh && buildroot/mkimage.sh
+tools/update-box system --check     # which system the box runs, against out/buildroot's
+tools/update-box system             # write it to the other partition, boot it
+tools/update-box system --rollback  # boot the previous system again
+```
+
+- **What an update does.** It sends `out/buildroot/applereplay-system.ext4.gz`
+  (66 MB) to the partition the box isn't running, reads it back from the
+  stick (caches dropped) and compares its SHA-256, then puts the
+  `mach_kernel` made with it and boot flags naming that partition in place,
+  with the same pair swap as the Debian image's `tools/update-box kernel`: the
+  running system's pair is kept as `.prev`. Then it reboots and checks that
+  the box came back on the new partition, read-only, with linapple running.
+  A record on the data partition (`/var/lib/applereplay/system-a`, `-b`) says
+  which partition holds a complete system: it is deleted before a partition
+  is written and made again once it reads back right, so a rollback never
+  boots a half-written one.
+- **When it goes wrong.** A failed write or check changes nothing the box
+  boots. A box that doesn't come back from the new system needs its stick in
+  the build host: `tools/boot-recover /dev/sdX` puts the `.prev` pair back, so
+  it boots the previous system. The data partition is shared, so the saves are
+  there either way. (boot.efi reads one `mach_kernel` and has no way to try
+  one and fall back by itself.)
+- **Read-only.** The kernel mounts the system read-only and nothing remounts
+  it, so a power pull can't damage it; only the data partition is ever
+  written, and it is checked (e2fsck) at each boot. Buildroot keeps the
+  packages' `/var` in `/usr/share/factory/var` and copies what `/var` lacks at
+  boot, so a new system brings new directories but never overwrites a save;
+  the first boot of a new stick fills the empty data partition that way,
+  Total Replay included. `/home`, `/etc/wpa_supplicant` and
+  `/etc/resolv.conf` are links into `/var` and `/run`; the login key is read
+  from `/etc/ssh/authorized_keys`, so it comes with each system; systemd's
+  machine ID is made once (`out/buildroot/machine-id`), so the journal stays
+  one machine's across updates.
+- **Tried in QEMU** (`TEST_QEMU=1 tests/run buildroot`): a box on system A
+  updated to B (written and read back in 36 s, the whole update a minute),
+  rolled back to A, a second rollback refused, and an update from a damaged
+  download refused with A still running. Not yet on the Apple TV. A rewritten
+  stick still starts with Total Replay's own disk: carry the saves back with
+  `tools/update-box totalreplay` (not yet on this system, see below).
 
 ## Vulnerabilities
 
@@ -97,7 +152,7 @@ them in BPF.
 | `board/appletv1/post-build.sh` | takes the shared files from `../overlay`, `../tools` and `../logo` |
 | `overlay/` | only what differs from the Debian image |
 | `package/` | linapple (at `../build.sh`'s pin), `hda-verb` and the Wi-Fi card's firmware |
-| `mkimage.sh` | adds the private parts and makes the stick's image |
+| `mkimage.sh` | adds the private parts and makes the stick's image (see Updates) and the system image `tools/update-box system` sends |
 | `qemu.sh` | boots the test image |
 | `vuln-check`, `cve-ignore`, `kernel-sources.txt` | what has been fixed that the image lacks (see Vulnerabilities) |
 
@@ -173,5 +228,9 @@ on (57.8 GB, "USB DISK 3.0"), and a Kingston DataTraveler 3.0 (31 GB).
 - The boot picture's bar doesn't fill up; it lights when the address is known
   (noticed at the TV: with the splash on screen for 12 s, a bar that fills
   would be worth having).
-- `tools/update-box` knows Debian packages and can't update this system yet.
+- An update, a rollback and a power pull during an update, on the Apple TV
+  (done in QEMU, see Updates).
+- `tools/update-box totalreplay` (another Total Replay release, the saves
+  carried) refuses this system: it keeps the previous disk and its release
+  lines on the system partition, which is read-only here.
 - linapple-sdl1, `linux-perf` and the other debugging tools.

@@ -50,13 +50,32 @@ check "no account has a usable password, and root can't log in" sh -c '
 check "sshd: the shared settings come first, keys only, no root" sh -c '
     [ "$(head -1 etc/ssh/sshd_config)" = "Include /etc/ssh/sshd_config.d/*.conf" ] &&
     cmp etc/ssh/sshd_config.d/totalreplay.conf "$1/overlay/etc/ssh/sshd_config.d/totalreplay.conf"' sh "$PROJECT"
-check "no keys and no games in rootfs.tar (mkimage.sh adds them)" sh -c '
-    ! ls etc/ssh/ssh_host_* home/apple/.ssh var/games/apple2/* 2>/dev/null | grep .'
+check "no keys, machine ID or games in rootfs.tar (mkimage.sh adds them)" sh -c '
+    ! ls etc/ssh/ssh_host_* etc/ssh/authorized_keys usr/share/factory/var/games/apple2/* var/games/apple2/* 2>/dev/null | grep . &&
+    [ ! -s etc/machine-id ]'
+check "sshd takes the login key from the system partition, not the home directory" \
+    grep -qx 'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' etc/ssh/sshd_config.d/applereplay-keys.conf
 check "only sudo is setuid root" sh -c '
     s=$(tar -tvf "$1" | awk "/^-..s/ { print \$NF }"); echo "$s"; [ "$s" = ./usr/bin/sudo ]' sh "$B/rootfs.tar"
 check "no console logins" sh -c '! find etc/systemd usr/lib/systemd -name "*getty@*" | grep .'
 check "the firewall is the Debian image's, for IPv4" sh -c '
     grep -q "policy drop" etc/nftables.conf && grep -q "ip saddr @local_ipv4 tcp dport 22 accept" etc/nftables.conf'
+
+# --- The read-only system partition, and /var on the data partition
+check "fstab: no line for / (the kernel mounts it read-only), /var on the data partition" sh -c '
+    ! grep -v "^#" etc/fstab | awk "\$2 == \"/\"" | grep . &&
+    grep -v "^#" etc/fstab | grep -qE "^PARTLABEL=applereplay-data +/var +ext4 +rw"'
+check "what changes at run time is reached through /var" sh -c '
+    [ "$(readlink home)" = var/home ] && [ "$(readlink etc/wpa_supplicant)" = ../var/lib/wpa_supplicant ] &&
+    [ "$(readlink etc/resolv.conf)" = ../run/resolv.conf ]'
+check "the factory copy of /var, and the boot-time lines that fill /var from it" sh -c '
+    for d in games home lib log; do grep -qx "C! /var/$d - - - -" usr/lib/tmpfiles.d/00-buildroot-var.conf || exit 1; done
+    grep -qx "C! /var/lib/wpa_supplicant - - - -" usr/lib/tmpfiles.d/00-buildroot-var.conf'
+check "in it, the saves directory and the home directory are apple's, and nothing is world-writable" sh -c '
+    t=$(tar -tvf "$1" --numeric-owner)
+    echo "$t" | grep -qE "^drwxr-xr-x 1000/1000 .* \./usr/share/factory/var/games/apple2/\$" &&
+    echo "$t" | grep -qE "^drwxr-x--- 1000/1000 .* \./usr/share/factory/var/home/apple/\$" &&
+    ! echo "$t" | grep -E "^d.......w[^t] .* \./(usr/share/factory/)?var/"' sh "$B/rootfs.tar"
 
 # --- What starts
 check "the services that start are exactly the preset's" sh -c '
@@ -90,9 +109,21 @@ size=$(wc -c < "$B/bzImage")
 check "the kernel is under 6 MB ($size bytes; each MB is 2.4 s of boot)" [ "$size" -lt 6000000 ]
 
 if [ -f "$B/applereplay.img" ]; then
-    check "the kernel flags name the image's root partition" sh -c '
-        id=$(sed -n "s/.*root=PARTUUID=\([0-9a-f-]*\) .*/\1/p" "$1/out/buildroot/com.apple.Boot.plist")
-        "$1/env/run" sgdisk -i 2 out/buildroot/applereplay.img | grep -i "unique GUID: $id"' sh "$PROJECT"
+    check "partitions: boot, systems A and B, data; the flags name A (and -b.plist B), read-only" sh -c '
+        p=$("$1/env/run" sgdisk -p out/buildroot/applereplay.img | awk "/^ +[0-9]/ { print \$1, \$4 \$5, \$7 }" | tr "\n" " ")
+        [ "$p" = "1 511.0MiB boot 2 1024.0MiB applereplay-a 3 1024.0MiB applereplay-b 4 512.0MiB applereplay-data " ] || { echo "$p"; exit 1; }
+        for x in 2: 3:-b; do
+            id=$(sed -n "s/.*root=PARTUUID=\([0-9a-f-]*\) .*/\1/p" "$1/out/buildroot/com.apple.Boot${x#*:}.plist")
+            "$1/env/run" sgdisk -i ${x%%:*} out/buildroot/applereplay.img | grep -qi "unique GUID: $id" || exit 1
+            grep -q "<string>root=PARTUUID=$id rootfstype=ext4 rootwait ro " "$1/out/buildroot/com.apple.Boot${x#*:}.plist" || exit 1
+        done' sh "$PROJECT"
+    check "system B is empty (zeros where a filesystem would start), and the bmap writes them" sh -c '
+        [ "$(dd if="$1" bs=1M skip=1536 count=1 status=none | tr -d "\0" | wc -c)" = 0 ] &&
+        grep -q "<Range[^>]*> *393216-" "${1%.img}.bmap"' sh "$B/applereplay.img"
+    check "the system image for tools/update-box: its hashes, and mach_kernel the one beside it" sh -c '
+        cd "$1" && grep -qE "^system [0-9a-f]{64} 1073741824$" applereplay-system.sha256 &&
+        [ "$(sed -n "s/^mach_kernel //p" applereplay-system.sha256)" = "$(sha256sum < mach_kernel | cut -d" " -f1)" ] &&
+        grep -q "^IMAGE_MADE=" applereplay-system.release' sh "$B"
     check "the boot partition holds boot.efi, mach_kernel, the logo and Dummy.kext" "$PROJECT/env/run" sh -ec '
         for f in boot.efi mach_kernel com.apple.Boot.plist BootLogo.png System/Library/Extensions/Dummy.kext/Contents/Info.plist; do
             mdir -b -i out/buildroot/applereplay.img@@1M "::/$f"
@@ -133,10 +164,62 @@ check "listening: sshd, avahi and dhcpcd only" vm '
     l=$(sudo netstat -lntup 2>/dev/null | grep -E "^(tcp|udp)" | sed "s,.*/,,; s/[: ].*//" | sort -u); echo "$l"
     ! echo "$l" | grep -vE "^(sshd|avahi-daemon|dhcpcd)$" | grep .'
 check "no IPv6" vm '[ ! -e /proc/net/if_inet6 ]'
-check "only the stick's disk exists, and the root is on it" vm '
-    ls /sys/block | grep -v "^sda$" | { ! grep .; }; grep -q "^/dev/root\|^/dev/sda2 / ext4" /proc/mounts'
+check "only the stick's disk exists; the system (A) is on it, read-only, and /var on its data partition" vm '
+    ls /sys/block | grep -v "^sda$" | { ! grep .; } &&
+    grep -q "^/dev/root / ext4 ro[, ]" /proc/mounts && grep -q "^/dev/sda4 /var ext4 rw[, ]" /proc/mounts &&
+    [ "$(readlink -f /dev/disk/by-partlabel/applereplay-a)" = /dev/sda2 ] && ! sudo touch /usr/x 2>/dev/null'
+check "the first boot filled /var: the saves and the home directory are apple's" vm '
+    [ "$(stat -c %U:%a /var/games/apple2/total-replay.hdv)" = apple:644 ] &&
+    [ "$(stat -c %U:%a /home/apple)" = apple:750 ] && [ -d /var/log/journal/"$(cat /etc/machine-id)" ]'
 check "avahi announces applereplay.local" vm '
     [ "$(busctl call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn)" = "s \"applereplay.local\"" ]'
 echo "  note  $(vm systemd-analyze | head -1)"
 echo "  note  memory: $(vm free -m | sed -n 2p)"
 check "it made no host keys of its own" vm '[ "$(ls /etc/ssh/ssh_host_*_key)" = /etc/ssh/ssh_host_ed25519_key ]'
+
+# --- An update: system A to B and back, on a copy of the image that keeps
+# what is written to it. QEMU ends on each reboot and starts again, reading
+# the boot flags from the copy's boot partition, as the firmware does.
+kill $qemu 2>/dev/null
+wait $qemu 2>/dev/null
+cp --sparse=always "$B/test.img" "$B/update-test.img"
+rm -f "$T/stop"
+(while [ ! -f "$T/stop" ]; do QEMU_IMAGE=update-test.img "$PROJECT/buildroot/qemu.sh" >>"$T/qemu-update.log" 2>&1; done) &
+loop=$!
+trap 'touch "$T/stop"; pkill -P $loop; kill $loop 2>/dev/null; rm -f "$B/update-test.img"' EXIT
+# update-box's ssh, and an out/ whose system update-box takes for a newer one.
+printf '#!/bin/sh\nshift\nexec ssh -F none -i "%s" -o IdentitiesOnly=yes -o UserKnownHostsFile="%s" -o BatchMode=yes -o ConnectTimeout=5 -p 2222 apple@127.0.0.1 "$@"\n' \
+    "$B/testkeys/login" "$T/known_hosts" > "$T/ssh"
+chmod +x "$T/ssh"
+O=$T/out/buildroot
+mkdir -p "$O"
+for f in mach_kernel com.apple.Boot.plist com.apple.Boot-b.plist test-system.ext4.gz test-system.sha256; do
+    ln -s "$B/$f" "$O/$f"
+done
+sed 's/^IMAGE_MADE=.*/IMAGE_MADE=newer/' "$B/test-system.release" > "$O/test-system.release"
+# As scripts, so the checks' sh -c can run them.
+printf '#!/bin/sh\nUPDATE_BOX_SSH="%s" UPDATE_BOX_OUT="%s" UPDATE_BOX_SYSTEM=test UPDATE_BOX_REBOOT_WAIT=240 exec "%s" "$@" qemu\n' \
+    "$T/ssh" "$T/out" "$PROJECT/tools/update-box" > "$T/ub"
+printf '#!/bin/sh\nexec "%s" qemu "$@"\n' "$T/ssh" > "$T/vm"
+chmod +x "$T/ub" "$T/vm"
+i=0
+while [ $i -lt 90 ] && ! vm true 2>/dev/null; do sleep 2; i=$((i + 1)); done
+partuuid() { vm cat /proc/cmdline | sed -n 's/.*root=PARTUUID=\([^ ]*\).*/\1/p'; }
+A=$(sed -n 's/.*root=PARTUUID=\([^ <]*\).*/\1/p' "$B/com.apple.Boot.plist")
+BP=$(sed -n 's/.*root=PARTUUID=\([^ <]*\).*/\1/p' "$B/com.apple.Boot-b.plist")
+vm 'touch ~/before-update' >/dev/null 2>&1
+check "update-box system: writes system B, reads it back, boots it" sh -c '
+    "$0/ub" system >"$0/update.log" 2>&1 || { cat "$0/update.log"; exit 1; }; grep -q "runs system b now" "$0/update.log"' "$T"
+check "system B is running, read-only, and has the data partition A wrote to" sh -c '
+    [ "$1" = "$2" ] && "$0/vm" "grep -q \"^/dev/root / ext4 ro[, ]\" /proc/mounts && test -f ~/before-update"' \
+    "$T" "$(partuuid)" "$BP"
+check "update-box system --rollback: boots system A again" sh -c '
+    "$0/ub" system --rollback >"$0/rollback.log" 2>&1 || { cat "$0/rollback.log"; exit 1; }' "$T"
+check "system A is running again" [ "$(partuuid)" = "$A" ]
+# A write cut short (here, by a damaged download): B must not count as a system.
+head -c 1000000 "$B/test-system.ext4.gz" > "$T/short.gz"
+ln -sf "$T/short.gz" "$O/test-system.ext4.gz"
+check "an update whose write fails leaves A running, and B not counted as a system" sh -c '
+    ! "$0/ub" system >"$0/short.log" 2>&1 && grep -q "still boots system a" "$0/short.log" &&
+    ! "$0/ub" system --rollback >"$0/short-rollback.log" 2>&1 && grep -q "holds no complete system" "$0/short-rollback.log"' "$T"
+check "and A still runs, with the saves" sh -c '[ "$1" = "$2" ] && "$0/vm" "test -f ~/before-update"' "$T" "$(partuuid)" "$A"
