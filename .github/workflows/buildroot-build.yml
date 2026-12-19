@@ -1,0 +1,124 @@
+# Compiles the whole Buildroot system (buildroot/README.md), the compiler
+# included, then boots it in QEMU and updates it from system A to B and back
+# (TEST_QEMU=1 tests/run buildroot). Without Apple's boot loader and Total
+# Replay, which can't be here: buildroot/mkimage.sh standin puts empty files
+# in their place. So this shows that the system builds from its pins on a
+# machine that isn't ours, boots, and passes its checks, not that it works on
+# an Apple TV.
+#
+# A build from nothing takes hours on a runner's four cores; the compiler
+# cache (ccache) and the downloads are kept between runs. Not a required check.
+# Nothing built is uploaded: the image holds the Wi-Fi card's firmware, which
+# can't be redistributed. The summary gives hashes instead.
+name: Buildroot build
+
+on:
+  schedule:
+    - cron: '23 4 * * 3'    # Wednesdays, 04:23 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - buildroot/**
+      - '!buildroot/README.md'
+      - '!buildroot/cve-ignore'
+      - '!buildroot/vuln-check'
+      - overlay/**
+      - logo/**
+      - build.sh
+      - tools/fps
+      - tools/update-box*
+      - env/**
+      - tests/buildroot.sh
+      - tests/lib.sh
+      - .github/workflows/buildroot-build.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: buildroot-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      # By full SHA, so the code that runs can't change under the same name;
+      # Dependabot (github-actions) proposes updates.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The build directory grows to about 15 GB; the runner's own SDKs, unused
+      # here, make room.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h .
+
+      # env/run and the tests need unprivileged user namespaces, which Ubuntu's
+      # AppArmor restricts, and QEMU is much faster with KVM.
+      - name: Install what the build and the tests need
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+              cpio rsync bc file unzip wget mmdebstrap uidmap bubblewrap
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
+
+      - name: Fetch the kept downloads and compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            out/buildroot/dl
+            out/buildroot/ccache
+          key: buildroot-${{ github.run_id }}
+          restore-keys: buildroot-
+
+      - name: Build
+        run: |
+          mkdir -p out/buildroot
+          {
+              echo 'BR2_CCACHE=y'
+              echo "BR2_CCACHE_DIR=\"$PWD/out/buildroot/ccache\""
+              echo 'BR2_CCACHE_INITIAL_SETUP="--max-size=3G"'
+          } > out/buildroot/ci.config
+          export BUILDROOT_EXTRA_CONFIG=$PWD/out/buildroot/ci.config
+          buildroot/build.sh > out/build.log 2>&1 || { tail -n 100 out/build.log; exit 1; }
+          tail -n 3 out/build.log
+          df -h .
+
+      - name: Keep the downloads and compiler cache
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            out/buildroot/dl
+            out/buildroot/ccache
+          key: buildroot-${{ github.run_id }}
+
+      # To compare with another machine's build of the same commit.
+      - name: Say what was built
+        run: |
+          {
+              echo '```'
+              (cd out/buildroot && sha256sum bzImage packages kernel-sources.txt)
+              echo "$(buildroot/build.sh contents | sha256sum | cut -d' ' -f1)  rootfs.tar (buildroot/build.sh contents)"
+              echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Make the test image and fetch QEMU
+        run: |
+          env/bootstrap.sh > out/bootstrap.log 2>&1 || { tail -n 50 out/bootstrap.log; exit 1; }
+          env/get-qemu.sh
+          buildroot/mkimage.sh standin
+
+      - name: Check it, boot it, update it
+        run: |
+          [ -w /dev/kvm ] || export QEMU_ACCEL=tcg
+          TEST_QEMU=1 tests/run buildroot

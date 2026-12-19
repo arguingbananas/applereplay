@@ -21,6 +21,11 @@
 #                                out/buildroot/test.img, with throwaway keys
 #                                (out/buildroot/testkeys) instead of yours,
 #                                and test-system.ext4.gz
+#   buildroot/mkimage.sh standin the same test.img where there are no assets
+#                                (GitHub): an empty disk instead of Total
+#                                Replay, an empty boot.efi, and the bare
+#                                kernel as mach_kernel. QEMU uses none of
+#                                them to boot; no Apple TV would start it
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -34,12 +39,25 @@ NAME=applereplay LOGIN_KEY=$REPO/out/ssh/totalreplay_ed25519.pub HOST_KEYS=$REPO
 # systemd's machine ID, made once like the host keys, so the journal on the
 # data partition stays one machine's across system updates.
 MACHINE_ID=$OUT/machine-id
-if [ "${1:-}" = test ]; then
+ASSETS=assets
+case ${1:-} in '' | test | standin) ;; *) echo "buildroot/mkimage.sh: unknown argument $1" >&2; exit 1 ;; esac
+if [ -n "${1:-}" ]; then
     NAME=test LOGIN_KEY=$OUT/testkeys/login.pub HOST_KEYS=$OUT/testkeys MACHINE_ID=$OUT/testkeys/machine-id
     mkdir -p "$OUT/testkeys"
     [ -f "$OUT/testkeys/login" ] || ssh-keygen -q -t ed25519 -N "" -C test -f "$OUT/testkeys/login"
     [ -f "$HOST_KEYS/ssh_host_ed25519_key" ] ||
         ssh-keygen -q -t ed25519 -N "" -C test -f "$HOST_KEYS/ssh_host_ed25519_key"
+fi
+
+if [ "${1:-}" = standin ]; then
+    [ ! -f "$OUT/applereplay.img" ] ||
+        { echo "buildroot/mkimage.sh: out/buildroot/applereplay.img is there, and its mach_kernel would be replaced by a stand-in: use test" >&2; exit 1; }
+    ASSETS=out/buildroot/standin
+    mkdir -p "$REPO/$ASSETS/atv-boot/System/Library/Extensions/Dummy.kext/Contents"
+    : > "$REPO/$ASSETS/atv-boot/boot.efi"
+    : > "$REPO/$ASSETS/atv-boot/System/Library/Extensions/Dummy.kext/Contents/Info.plist"
+    rm -f "$REPO/$ASSETS/total-replay.hdv"
+    truncate -s 33553920 "$REPO/$ASSETS/total-replay.hdv"
 fi
 
 # Not the Debian image's, so a machine that sees both sticks can't mix them up.
@@ -65,17 +83,21 @@ for f in "$LOGIN_KEY" "$HOST_KEYS/ssh_host_ed25519_key"; do
     [ -f "$f" ] || die "missing $f (./build.sh makes the keys)"
 done
 for f in total-replay.hdv atv-boot/boot.efi atv-boot/System/Library/Extensions/Dummy.kext/Contents/Info.plist; do
-    [ -f "$REPO/assets/$f" ] || die "missing assets/$f"
+    [ -f "$REPO/$ASSETS/$f" ] || die "missing $ASSETS/$f"
 done
-(cd "$REPO" && sha256sum -c --quiet assets.sha256) || die "the files above aren't the ones in assets.sha256"
+[ $ASSETS != assets ] || (cd "$REPO" && sha256sum -c --quiet assets.sha256) || die "the files above aren't the ones in assets.sha256"
 
 echo "== mach_kernel"
+if [ $ASSETS != assets ]; then
+    cp "$OUT/bzImage" "$OUT/mach_kernel"
+else
 rm -rf "$OUT/loader"
 cp -r "$REPO/src/atv-linux-loader" "$OUT/loader"
 cp "$OUT/bzImage" "$OUT/loader/bzImage"
 "$REPO/env/run" make -s -C /work/out/buildroot/loader KERNEL=bzImage
 mv "$OUT/loader/mach_kernel" "$OUT/mach_kernel"
 rm -rf "$OUT/loader"
+fi
 
 # plist SYSTEM_PARTUUID: the boot flags for that system partition.
 plist() {
@@ -113,7 +135,7 @@ for k in "$HOST_KEYS"/ssh_host_*_key; do
 done
 {
     tar -xOf "$OUT/rootfs.tar" ./etc/applereplay-release
-    echo "TOTALREPLAY_SHA256=$(sha256sum < "$REPO/assets/total-replay.hdv" | cut -d' ' -f1)"
+    echo "TOTALREPLAY_SHA256=$(sha256sum < "$REPO/$ASSETS/total-replay.hdv" | cut -d' ' -f1)"
     echo "KERNEL_SHA256=$(sha256sum < "$OUT/bzImage" | cut -d' ' -f1)"
     # When this system image was made (tools/update-box system tells them apart:
     # the same build can be made with another login key).
@@ -124,7 +146,7 @@ cp "$P/root/etc/applereplay-release" "$OUT/$NAME-system.release"
 install -m 644 "$LOGIN_KEY" "$P/root/etc/ssh/authorized_keys/apple"
 # The factory copy: at the first boot it goes to /var on the data partition,
 # and from then on that copy holds the saves (tools/update-box totalreplay).
-install -m 644 "$REPO/assets/total-replay.hdv" "$P/apple/usr/share/factory/var/games/apple2/total-replay.hdv"
+install -m 644 "$REPO/$ASSETS/total-replay.hdv" "$P/apple/usr/share/factory/var/games/apple2/total-replay.hdv"
 cp "$OUT/rootfs.tar" "$OUT/full.tar"
 tar --delete -f "$OUT/full.tar" ./etc/applereplay-release ./etc/machine-id
 chmod 755 "$P/root/etc/ssh/authorized_keys"
@@ -145,7 +167,7 @@ rm -f "$OUT/$NAME.img" "$OUT/$NAME.bmap" "$OUT/$NAME-system.ext4.gz" "$OUT/$NAME
 "$REPO/env/run" sh -eu -c "
     cd /work/out/buildroot
     mkfs.vfat -n BOOT -C boot.fat $((BOOT_SIZE_MIB * 1024)) >/dev/null
-    mcopy -s -i boot.fat /work/assets/atv-boot/boot.efi /work/assets/atv-boot/System \
+    mcopy -s -i boot.fat /work/$ASSETS/atv-boot/boot.efi /work/$ASSETS/atv-boot/System \
         mach_kernel com.apple.Boot.plist /work/logo/BootLogo.png ::/
     LC_ALL=C.UTF-8 mke2fs -q -t ext4 -L applereplay -U $ROOT_FSUUID -d full.tar root.ext4 ${ROOT_SIZE_MIB}M
     e2fsck -fn root.ext4 >/dev/null
