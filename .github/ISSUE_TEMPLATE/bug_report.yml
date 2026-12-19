@@ -17,6 +17,15 @@ body:
     validations:
       required: true
   - type: dropdown
+    id: system
+    attributes:
+      label: Which system?
+      options:
+        - Debian (build.sh)
+        - Buildroot (buildroot/build.sh, experimental)
+    validations:
+      required: true
+  - type: dropdown
     id: where
     attributes:
       label: Where does it go wrong?

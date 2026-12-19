@@ -29,8 +29,25 @@ tests/run                              # everything that needs no Apple TV
 TEST_BOX=1 tests/run                   # also checks a running box
 ```
 
-Shell scripts are checked with shellcheck and Python with pyflakes, both run by
-`tests/static.sh`. Python scripts need 3.11 or newer.
+The experimental system in `buildroot/` has its own build and
+[README](buildroot/README.md), and can be tried without an Apple TV:
+
+```
+buildroot/build.sh                     # compiles everything; hours the first time
+env/get-qemu.sh                        # QEMU, once
+buildroot/mkimage.sh test              # an image for QEMU (standin: without assets/)
+TEST_QEMU=1 tests/run buildroot        # checks it, boots it, updates it
+```
+
+After changing its packages or kernel, run `buildroot/vuln-check --record` and
+commit the two lists it updates. GitHub builds and boots it for pull requests
+that touch it; that takes hours and isn't required to pass before merging.
+
+A change to `overlay/`, `logo/`, `tools/fps` or linapple's pin reaches both systems.
+
+Shell scripts are checked with shellcheck, Python with pyflakes and the GitHub
+workflows with actionlint, all run by `tests/static.sh`. Python scripts need
+3.11 or newer.
 
 ## Pull requests
 
