@@ -123,7 +123,7 @@ THEME=$SHARED/usr/share/plymouth/themes/applereplay
 magick=$HOST_DIR/bin/magick
 install -d "$S"
 "$magick" "$REPO/logo/BootLogo.png" -depth 8 "$S/logo.ppm"
-for f in "$THEME"/char-*.png; do
+for f in "$THEME"/char-*.png "$THEME"/block-[a-z]*.png; do
     name=$(basename "$f" .png)
     "$magick" "$f" -depth 8 "$S/$name.ppm"
 done
@@ -156,7 +156,7 @@ while [ -n "$text" ]; do
 done
 # shellcheck disable=SC2086
 "$magick" $files -background black -gravity west -extent 18x21 +append -depth 8 "$S/safe.ppm"
-for f in logo:'640 360' bar-on:'636 16' bar-off:'636 16' safe:'738 21'; do
+for f in logo:'640 360' block-green:'16 16' block-blue:'16 16' bar-on:'636 16' bar-off:'636 16' safe:'738 21'; do
     [ "$(sed -n 2p "$S/${f%%:*}.ppm")" = "${f#*:}" ] || die "${f%%:*}.ppm isn't ${f#*:}"
 done
 
