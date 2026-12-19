@@ -1,5 +1,8 @@
 # Health of the running Apple TV, over SSH. Only with TEST_BOX=1; it only
 # reads (plus 60 s of `sudo fps`), so a game in progress keeps running.
+# For both systems, Debian and Buildroot (buildroot/README.md): what is asked
+# on the box uses only what both have (BusyBox's ps, pgrep and netstat know
+# few options, and there is no python3, ss or dpkg on Buildroot).
 [ "${TEST_BOX:-}" = 1 ] || skip "the Apple TV (set TEST_BOX=1)"
 
 # TEST_BOX=1 asks for the box, so an unreachable one is a failure, not a skip.
@@ -10,11 +13,13 @@ box '
     echo "kernel $(uname -v | sed -n "s/.*Debian \([^ ]*\) .*/\1/p")"
     echo "oops $(sudo dmesg | grep -cE "BUG:|Oops:|general protection fault")"
     echo "cmdline $(cat /proc/cmdline)"
+    echo "nouveaumod $(find /lib/modules -name "nouveau.ko*" | wc -l)"
     echo "nouveau $(grep -c "^nouveau " /proc/modules)"
     echo "fb $(cat /proc/fb)"
-    for s in applereplay-fb-wc applereplay-hdmi-audio ssh nftables; do echo "svc $s $(systemctl is-active $s)"; done
-    echo "firewall $(sudo nft list chain inet filter input 2>/dev/null | grep -c "policy drop")"
-    echo "fwlocal $(sudo nft list chain inet filter input 2>/dev/null | grep -cE "ip saddr @local_ipv4 (tcp dport 22|udp dport 5353) accept") $(sudo nft list chain inet filter input 2>/dev/null | grep -cE "^\s*(tcp dport 22|udp dport 5353) accept")"
+    for s in applereplay-fb-wc applereplay-hdmi-audio ssh sshd nftables; do echo "svc $s $(systemctl is-active $s)"; done
+    fw=$(sudo nft list ruleset 2>/dev/null | sed -n "/chain input {/,/}/p")
+    echo "firewall $(echo "$fw" | grep -c "hook input .*policy drop")"
+    echo "fwlocal $(echo "$fw" | grep -cE "ip saddr @local_ipv4 (tcp dport 22|udp dport 5353) accept") $(echo "$fw" | grep -cE "^\s*(tcp dport 22|udp dport 5353) accept")"
     echo "failed $(systemctl --failed --no-legend | wc -l)"
     echo "mtrr $(sudo grep -c write-combining /proc/mtrr)"
     echo "stream $(head -1 /proc/asound/card0/pcm3p/sub0/status)"
@@ -26,7 +31,7 @@ box '
     echo "joymode $(sed -n "s/^Joystick 0 = //p" /home/apple/.config/linapple/linapple.conf)"
     echo "padopen $(ls -l /proc/$(pgrep -x linapple-sdl2 | head -1)/fd 2>/dev/null | grep -c "/dev/input/event")"
     thd=$(pgrep -x thd | head -1)
-    echo "thd $(ps -o user= -p "$thd" 2>/dev/null) $(sudo ls -l /proc/"$thd"/fd 2>/dev/null | grep -o "/dev/input/event[0-9]*" | tr "\n" " ")"
+    echo "thd $(stat -c %U /proc/"$thd" 2>/dev/null) $(sudo ls -l /proc/"$thd"/fd 2>/dev/null | grep -o "/dev/input/event[0-9]*" | tr "\n" " ")"
     echo "irdev $(readlink -f /dev/input/by-id/usb-Apple_Inc._IR_Receiver-event-ir)"
     echo "fbsize $(cat /sys/class/graphics/fb0/virtual_size)"
     echo "factor $(/usr/local/lib/totalreplay/screen-factor 2>/dev/null)"
@@ -36,21 +41,25 @@ box '
     echo "elsewhere $(findmnt -rn -o SOURCE | grep "^/dev/" | while read -r s; do [ "$(lsblk -no PKNAME "$s")" = "$stick" ] || echo "$s"; done | wc -l)"
     sed "s/^/release /" /etc/applereplay-release 2>/dev/null
     echo "uname $(uname -r)"
-    dpkg-query -W -f "pkg \${Package} \${db:Status-Abbrev}\n" | sed -n "s/^\(pkg [^ ]*\) [ih]i *$/\1/p"
+    sed -n "s/^\([^ ]*\) .*/pkg \1/p" /usr/share/applereplay/packages 2>/dev/null
+    ! command -v dpkg-query >/dev/null || dpkg-query -W -f "pkg \${Package} \${db:Status-Abbrev}\n" | sed -n "s/^\(pkg [^ ]*\) [ih]i *$/\1/p"
     echo "sum_SDL2 $(sha256sum < /usr/local/bin/linapple-sdl2 | cut -d" " -f1)"
-    echo "sum_SDL1 $(sha256sum < /usr/local/bin/linapple-sdl1 | cut -d" " -f1)"
+    echo "sum_SDL1 $(sha256sum < /usr/local/bin/linapple-sdl1 2>/dev/null | cut -d" " -f1)"
     echo "avahi $(systemctl show avahi-daemon -p Restart --value) $(systemctl show avahi-daemon -p RestartUSec --value)"
     echo "linkdown $(cat /proc/sys/net/ipv4/conf/all/ignore_routes_with_linkdown)"
-    echo "dhcpcd $(pgrep -c -u dhcpcd -x dhcpcd) $(pgrep -c -x dhclient)"
+    echo "dhcpcd $(for p in $(pgrep -x dhcpcd); do stat -c %U /proc/$p; done 2>/dev/null | grep -cx dhcpcd) $(pgrep -x dhclient | wc -l)"
     echo "default $(ip -4 route show default | head -1 | sed -n "s/.* dev \([^ ]*\).*/\1/p")"
     echo "eth0up $(cat /sys/class/net/eth0/carrier 2>/dev/null)"
-    echo "ipv6off $(cat /proc/sys/net/ipv6/conf/all/disable_ipv6) $(cat /proc/sys/net/ipv6/conf/default/disable_ipv6)"
+    [ -e /proc/sys/net/ipv6 ] || echo "ipv6off 1 1"
+    [ ! -e /proc/sys/net/ipv6 ] || echo "ipv6off $(cat /proc/sys/net/ipv6/conf/all/disable_ipv6) $(cat /proc/sys/net/ipv6/conf/default/disable_ipv6)"
     echo "harden $(cat /proc/sys/kernel/yama/ptrace_scope) $(cat /proc/sys/kernel/kptr_restrict) $(head -c 8 /proc/kallsyms)"
     echo "ipv6addrs $(ip -6 -o addr show | grep -vc " lo ")"
-    echo "sshd6 $(sudo ss -tlnH "( sport = :22 )" | grep -c "\[")"
-    echo "sshdT $(sudo /usr/sbin/sshd -T 2>/dev/null | grep -E "^(disableforwarding|allowusers|maxauthtries|logingracetime) " | sort | tr " " "=" | tr "\n" " ")"
+    echo "sshd6 $(cat /proc/net/tcp6 2>/dev/null | grep -cE "^ *[0-9]+: [0-9A-F]+:0016 [0-9A-F]+:0000 0A ")"
+    echo "sshdT $(sudo /usr/sbin/sshd -T 2>/dev/null | tr A-Z a-z | grep -E "^(disableforwarding|allowusers|maxauthtries|logingracetime) " | sort | tr " " "=" | tr "\n" " ")"
     echo "wifisvc $(systemctl is-active applereplay-wifi 2>/dev/null)"
     echo "wifisrc $(sudo cat /run/applereplay-wifi/source 2>/dev/null)"
+    echo "capsled $(cat /sys/class/leds/*::capslock/brightness 2>/dev/null | sort -u | tr "\n" " ")"
+    echo "xblank $(for o in BlankTime StandbyTime SuspendTime OffTime; do sed -n "s/.*(\*\*) Option \"$o\" \"\([0-9]*\)\".*/$o=\1/p" /var/log/Xorg.0.log | head -1; done | tr "\n" " ")"
     echo "wlan0 $(ip -4 -br addr show wlan0 2>/dev/null | awk "{ print \$3 }")"
 ' > "$SCRATCH/box.txt" 2>&1
 B=$SCRATCH/box.txt
@@ -59,29 +68,38 @@ has() { grep -qx "$1" "$B"; }
 check "it's applereplay" has "host applereplay"
 
 # What the box runs: /etc/applereplay-release, written by the build.
+buildroot() { grep -q '^release APPLEREPLAY_SYSTEM=buildroot-' "$B"; }
 rel() { sed -n "s/^release $1=//p" "$B" | tr -d '"'; }
 check "it says what it runs (/etc/applereplay-release: commit $(rel APPLEREPLAY_COMMIT), tree $(rel APPLEREPLAY_TREE), built $(rel APPLEREPLAY_BUILT))" \
     sh -c "[ -n '$(rel APPLEREPLAY_COMMIT)' ] && [ -n '$(rel LINAPPLE_SDL2_SHA256)' ]"
 check "it runs the kernel the release file names ($(sed -n 's/^uname //p' "$B"))" \
     sh -c "[ -n '$(rel KERNEL)' ] && grep -qx 'uname $(rel KERNEL)' '$B'"
-check "its linapple binaries are the ones built into the image (not replaced since, e.g. by env/devroot install)" sh -c "
-    grep -qx 'sum_SDL2 $(rel LINAPPLE_SDL2_SHA256)' '$B' && grep -qx 'sum_SDL1 $(rel LINAPPLE_SDL1_SHA256)' '$B'"
+# (Buildroot's has no linapple-sdl1.)
+check "its linapple is the one built into the image (not replaced since, e.g. by env/devroot install)" sh -c "
+    grep -qx 'sum_SDL2 $(rel LINAPPLE_SDL2_SHA256)' '$B' && { [ -z '$(rel LINAPPLE_SDL1_SHA256)' ] ||
+    grep -qx 'sum_SDL1 $(rel LINAPPLE_SDL1_SHA256)' '$B'; }"
 # Its packages are the recorded image's, by name: an update mustn't bring in
 # others (a kernel update once added what Debian recommends with a kernel). An
 # older kernel's package may stay beside the running one, as the way back.
 sed -n 's/^pkg //p' "$B" | grep -vE '^linux-image-[0-9]' | sort > "$SCRATCH/box-pkgs.txt"
-sed -n 's/^Package: //p' "$PROJECT/docs/image-packages.status" | grep -vE '^linux-image-[0-9]' | sort > "$SCRATCH/image-pkgs.txt"
+pkglist=docs/image-packages.status
+! buildroot || pkglist=buildroot/packages
+sed -n 's/^Package: //p; s/^\([a-z0-9][^ :]*\) .*/\1/p' "$PROJECT/$pkglist" | grep -vE '^linux-image-[0-9]' | sort > "$SCRATCH/image-pkgs.txt"
 same_packages() {
     [ -s "$SCRATCH/box-pkgs.txt" ] || { echo "no package list from the box"; return 1; }
     diff "$SCRATCH/image-pkgs.txt" "$SCRATCH/box-pkgs.txt" > "$SCRATCH/pkgs.diff" && return 0
-    echo "only in docs/image-packages.status (<) or only on the box (>):"
+    echo "only in $pkglist (<) or only on the box (>):"
     grep '^[<>]' "$SCRATCH/pkgs.diff"
     return 1
 }
 check "its packages are the recorded image's, none missing or added ($(grep -c . "$SCRATCH/box-pkgs.txt") besides the kernel's)" same_packages
 # The repo's pin and patches, worded as the release file words them.
+if buildroot; then
+    repo_ref=$("$PROJECT/buildroot/linapple-pin") repo_patches=
+else
 repo_ref=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe | sed -n 's/^LINAPPLE_REF=//p')
 repo_patches=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe | sed -n 's/^LINAPPLE_PATCHES=//p' | tr -d '"')
+fi
 check "its linapple is the repo's: build.sh's pin and patches/ as they are now (else rebuild and rewrite the stick)" \
     sh -c "[ '$(rel LINAPPLE_REF)' = '$repo_ref' ] && [ '$(rel LINAPPLE_PATCHES)' = '$repo_patches' ]"
 # After a boot avahi once renamed the box applereplay-2.local (docs/NOTES.md).
@@ -92,16 +110,17 @@ stick=$(sed -n 's/^stick //p' "$B")
 check "nothing is mounted from outside the stick (${stick:-unknown}): the internal disk is left alone" \
     sh -c "[ -n '$stick' ] && grep -qx 'elsewhere 0' '$B'"
 kernel=$(sed -n 's/^kernel //p' "$B")
+! buildroot || kernel=$(sed -n 's/^uname \([0-9.]*\).*/\1/p' "$B")  # kernel.org's version
 check "it runs a kernel not known to be bad (${kernel:-unknown}; tests/known-bad-kernels)" sh -c "
     [ -n '$kernel' ] &&
     ! grep -v '^#' '$PROJECT/tests/known-bad-kernels' | awk '{ print \$1 }' | grep -qx '$kernel'"
 check "the kernel hasn't crashed since boot (no BUG or Oops in its log)" has "oops 0"
-check "nouveau is blacklisted and not loaded; X has the firmware framebuffer" sh -c "
-    grep -q '^cmdline .*modprobe.blacklist=nouveau' '$B' && grep -qx 'nouveau 0' '$B' &&
-    grep -q '^fb 0 EFI VGA' '$B'"
+check "nouveau isn't loaded and can't be (blacklisted, or not built); X has the firmware framebuffer" sh -c "
+    { grep -q '^cmdline .*modprobe.blacklist=nouveau' '$B' || grep -qx 'nouveaumod 0' '$B'; } &&
+    grep -qx 'nouveau 0' '$B' && grep -q '^fb 0 EFI VGA' '$B'"
 check "its services are running and none have failed" sh -c "
     grep -qx 'svc applereplay-fb-wc active' '$B' && grep -qx 'svc applereplay-hdmi-audio active' '$B' &&
-    grep -qx 'svc ssh active' '$B' && grep -qx 'failed 0' '$B'"
+    grep -qxE 'svc sshd? active' '$B' && grep -qx 'failed 0' '$B'"
 check "the firewall is loaded and drops by default" sh -c "
     grep -qx 'svc nftables active' '$B' && grep -qx 'firewall 1' '$B'"
 check "the firewall takes SSH and mDNS only from private and link-local addresses" grep -qx 'fwlocal 2 0' "$B"
@@ -134,11 +153,22 @@ check "the Apple Remote is watched by triggerhappy, as apple, and no other input
 check "the framebuffer is write-combining" grep -q '^mtrr [1-9]' "$B"
 check "linapple is running with X's shadow framebuffer off" sh -c "
     grep -qx 'linapple 1' '$B' && grep -q '^xshadow [1-9]' '$B'"
-# X's own state, read through libX11 (the image has no xset): no screen blanking
-# or display power saving (30-no-blanking.conf), and Caps Lock on, as xsession
-# leaves it (a Caps Lock pressed on the keyboard since then fails this). The
-# config file leaves DPMS switched on (fbdev supports it) with its three timers
-# at 0, which never powers the display down; xset -dpms used to switch it off.
+# No screen blanking or display power saving (30-no-blanking.conf), and Caps
+# Lock on, as xsession leaves it (a Caps Lock pressed on the keyboard since then
+# fails this). On Debian X says so itself, through libX11 (the image has no
+# xset). The config file leaves DPMS switched on (fbdev supports it) with its
+# three timers at 0, which never powers the display down; xset -dpms used to
+# switch it off. Buildroot has no python3: there it's the settings X says it
+# read, and the keyboard's light, which X's Caps Lock drives.
+if buildroot; then
+check "X never blanks the screen or powers it down ($(sed -n 's/^xblank //p' "$B"))" \
+    grep -qx 'xblank BlankTime=0 StandbyTime=0 SuspendTime=0 OffTime=0 ' "$B"
+if grep -qx 'capsled ' "$B"; then
+    echo "  skip  Caps Lock (no keyboard with a light plugged in)"
+else
+    check "Caps Lock is on, as the kiosk starts it (the keyboard's light)" grep -q '^capsled .*1 $' "$B"
+fi
+else
 box 'python3 -I -' > "$SCRATCH/xstate.txt" 2>&1 <<'EOF'
 import ctypes as C
 x = C.CDLL("libX11.so.6")
@@ -170,6 +200,7 @@ EOF
 check "X never blanks the screen or powers it down ($(cat "$SCRATCH/xstate.txt"))" \
     grep -qE '^screensaver=0 dpms=(off|none|on:0/0/0) ' "$SCRATCH/xstate.txt"
 check "X's Caps Lock is on, as the kiosk starts it" grep -q ' capslock=on$' "$SCRATCH/xstate.txt"
+fi
 # The repo's screen-factor says what this screen should get; the box's own copy
 # must agree, and linapple's window must be that size.
 fbsize=$(sed -n 's/^fbsize //p' "$B")

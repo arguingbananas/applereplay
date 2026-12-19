@@ -16,7 +16,9 @@ l.exec_module(m)
 bad = {m.KEYS[n] for n in m.KEYS if n.startswith('f') and n[1:].isdigit()} | {m.KEYS['alt'], m.KEYS['ctrl']}
 assert not bad & {c for k in m.PLAY for c in m.parse([k])[0]}, 'a forbidden key in PLAY'"
 
-if [ "${TEST_BOX:-}" = 1 ]; then
+if [ "${TEST_BOX:-}" = 1 ] && ! box 'command -v python3' >/dev/null; then
+    echo "  skip  the virtual keyboard on the Apple TV (it has no python3: the Buildroot system)"
+elif [ "${TEST_BOX:-}" = 1 ]; then
     box 'cat > /tmp/applereplay-keys' < "$K"
     check "on the box, the virtual keyboard appears while keys runs and is gone after" box '
         sudo python3 /tmp/applereplay-keys 3s & sleep 2
