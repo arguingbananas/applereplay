@@ -27,9 +27,10 @@ EOF2
 printf '#!/bin/sh\necho "$(cut -d" " -f1 "$T/uptime") systemctl $*" >> "$T/drawn"\n' > "$T/bin/systemctl"
 printf '#!/bin/sh\n' > "$T/bin/setlogcons"
 chmod +x "$T/bin"/*
+export T
 splash() {
-    T=$T PATH=$T/bin:$PATH SPLASH_DIR=$T/img SPLASH_FB=$T/fb SPLASH_SIZE=$T/size SPLASH_UPTIME=$T/uptime \
-        SPLASH_START=$T/start SPLASH_TOOK=$T/took "$@"
+    env PATH="$T/bin:$PATH" SPLASH_DIR="$T/img" SPLASH_FB="$T/fb" SPLASH_SIZE="$T/size" SPLASH_UPTIME="$T/uptime" \
+        SPLASH_START="$T/start" SPLASH_TOOK="$T/took" "$@"
 }
 boot() {  # boot UPTIME [TOOK]: the picture drawn, as if the last boot took TOOK
     rm -f "$T/drawn" "$T/took" "$T/start"
@@ -57,7 +58,7 @@ no_time_yet() { boot 5.07; splash "$P" progress; between "$(lit 31)" 14.7 15.1; 
 check "on a first boot it takes 10 s" no_time_yet
 var_later() {
     boot 5.07; echo 2000 > "$T/took.var"
-    VAR_AT=8 splash env VAR_AT=8 "$P" progress
+    splash env VAR_AT=8 "$P" progress
     [ "$(grep -c ' block-' "$T/drawn")" = 31 ] && between "$(lit 31)" 24.4 24.8
 }
 check "/var mounted with the bar half way: the last boot's time from then on, no block twice" var_later

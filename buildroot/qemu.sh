@@ -8,6 +8,8 @@
 # from the image's own boot partition, as boot.efi reads them, so they name
 # system A or B; the kernel itself is out/buildroot/bzImage either way (QEMU
 # can't run mach_kernel). A reboot ends QEMU (-no-reboot).
+# QEMU_PORT=N forwards SSH from another port than 2222, so two can run at once
+# (the monitor and serial log are then in out/buildroot/qemu-N).
 # SSH:          ssh -p 2222 -i out/buildroot/testkeys/login apple@127.0.0.1
 # The monitor:  out/buildroot/qemu/monitor (screendump FILE, system_powerdown)
 # The serial console (kernel and systemd messages): out/buildroot/qemu/serial.log
@@ -29,8 +31,10 @@ ACCEL=${QEMU_ACCEL:-kvm}
 die() { echo "buildroot/qemu.sh: $*" >&2; exit 1; }
 [ -x "$Q/usr/bin/qemu-system-i386" ] || die "no QEMU in out/qemu/root (see docs/NOTES.md)"
 [ "$ACCEL" != kvm ] || [ -w /dev/kvm ] || die "no access to /dev/kvm (QEMU_ACCEL=tcg works without)"
-mkdir -p "$OUT/qemu"
-rm -f "$OUT/qemu/monitor"
+PORT=${QEMU_PORT:-2222} RUN=qemu
+[ "$PORT" = 2222 ] || RUN=qemu-$PORT
+mkdir -p "$OUT/$RUN"
+rm -f "$OUT/$RUN/monitor"
 
 IMAGE=${QEMU_IMAGE:-test.img} SNAPSHOT=on
 [ -z "${QEMU_IMAGE:-}" ] || SNAPSHOT=off
@@ -52,7 +56,7 @@ exec bwrap --ro-bind "$REPO/env/root" / --ro-bind "$Q" /mnt --proc /proc --dev /
     -kernel bzImage -append "$flags console=ttyS0 vga=0x344 ${QEMU_APPEND:-}" \
     -drive file="$IMAGE",format=raw,snapshot=$SNAPSHOT,if=none,id=stick \
     -device usb-ehci,id=ehci -device usb-storage,bus=ehci.0,drive=stick -device usb-kbd,bus=ehci.0 \
-    -vga std -display none -serial file:qemu/serial.log \
-    -monitor unix:qemu/monitor,server=on,wait=off \
+    -vga std -display none -serial file:$RUN/serial.log \
+    -monitor unix:$RUN/monitor,server=on,wait=off \
     -audiodev none,id=snd -device intel-hda -device hda-duplex,audiodev=snd \
-    -nic user,model=rtl8139,hostfwd=tcp:127.0.0.1:2222-:22 -no-reboot
+    -nic user,model=rtl8139,hostfwd=tcp:127.0.0.1:$PORT-:22 -no-reboot
