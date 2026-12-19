@@ -44,6 +44,7 @@ check "every program and library is 32-bit x86, and finds its libraries" sh -c '
     done < ../elves'
 check "linapple has no libcurl and no OpenGL" sh -c '
     ! readelf -d usr/local/bin/linapple-sdl2 | grep -iE "NEEDED.*(curl|libGL)"'
+check "no dhcpcd hook that depends on the build machine (50-ntp.conf)" [ ! -e usr/lib/dhcpcd/dhcpcd-hooks/50-ntp.conf ]
 check "no compiler in the image" sh -c '! ls usr/bin | grep -E "^(i686-.*-)?(gcc|g\+\+|cc|c\+\+|cpp|clang)(-[0-9]+)?$"'
 
 check "the package list in the image is this build's, and the one recorded in buildroot/packages" sh -c '
