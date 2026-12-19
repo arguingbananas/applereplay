@@ -1,8 +1,11 @@
 # The tests that need no build, the toolchain or the assets, on every push and
 # pull request: static (scripts parse, shellcheck, pyflakes, the logo and
-# splash images, the overlay, nothing private tracked), screen-factor and
-# keys. Everything else needs out/ (a built image) or the Apple TV, so it
-# runs locally (tests/run, TEST_BOX=1 tests/run).
+# splash images, the overlay, nothing private tracked, actionlint on these
+# workflows), screen-factor, keys, buildroot-vuln (buildroot/vuln-check on
+# made-up data) and buildroot-splash (the boot picture's bar). Everything else
+# needs out/ (a built image) or the Apple TV, so it runs locally (tests/run,
+# TEST_BOX=1 tests/run); buildroot-build.yml builds and boots the Buildroot
+# system.
 # GitHub's runner has no env/root, so static falls back to the runner's
 # shellcheck (0.9.0 on Ubuntu 24.04; env/root has 0.10.0) and pyflakes 3.2.0,
 # and skips the Python 3.11 compile check, which needs the devroot.
@@ -35,6 +38,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq shellcheck pyflakes3
+          # Not packaged in Ubuntu: the release's file, checked.
+          curl -fsSL --retry 3 -o /tmp/actionlint.tar.gz \
+              https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz' | sha256sum -c --quiet
+          sudo tar -xzf /tmp/actionlint.tar.gz -C /usr/local/bin actionlint
 
       - name: Run the tests
-        run: tests/run static screen-factor keys
+        run: tests/run static screen-factor keys buildroot-vuln buildroot-splash

@@ -1,0 +1,22 @@
+#!/bin/sh
+# check-config WANTED RESULT: is every option in WANTED (a defconfig or
+# fragment) set that way in RESULT (the .config it led to)? Kconfig drops a
+# line it can't honour without a word. Lists the ones that differ, and fails.
+set -eu
+awk '
+    function parse(line) {
+        if (match(line, /^# [A-Za-z0-9_]+ is not set$/)) {
+            split(line, p, " "); name = p[2]; value = "n"; return 1
+        }
+        if (match(line, /^[A-Za-z0-9_]+=/)) {
+            name = substr(line, 1, RLENGTH - 1); value = substr(line, RLENGTH + 1); return 1
+        }
+        return 0
+    }
+    FNR == NR { if (parse($0)) got[name] = value; next }
+    parse($0) {
+        have = (name in got) ? got[name] : "n"
+        if (have != value) { printf "  %s: wanted %s, got %s\n", name, value, have; bad++ }
+    }
+    END { if (bad) { printf "%d option(s) differ\n", bad; exit 1 } }
+' "$2" "$1" >&2

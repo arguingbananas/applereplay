@@ -1,0 +1,21 @@
+[Unit]
+Description=Total Replay (linapple on X, on the TV)
+# touch /etc/totalreplay/no-kiosk to leave the screen alone.
+ConditionPathExists=!/etc/totalreplay/no-kiosk
+After=applereplay-splash.service applereplay-address.service applereplay-fb-wc.service
+StartLimitIntervalSec=0
+
+[Service]
+# The Debian image logs apple in on tty1 and starts X from there through a
+# setuid wrapper. Here nobody logs in on a console at all: this service runs X
+# as root (the firmware's framebuffer needs it), and the session inside it as
+# apple, without any way to gain privileges. /etc/X0.hosts lets apple in.
+ExecStart=/usr/bin/xinit /usr/local/lib/totalreplay/as-apple -- /usr/bin/Xorg :0 vt1 -keeptty -nolisten tcp -nocursor
+# linapple quit (F12) or crashed, and X with it: start both again.
+Restart=always
+RestartSec=1
+SyslogIdentifier=xinit
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

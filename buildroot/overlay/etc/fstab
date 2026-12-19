@@ -1,0 +1,8 @@
+# <file system>     <mount point>  <type>  <options>                  <dump> <pass>
+# The system partition (applereplay-a or applereplay-b, whichever the kernel
+# flags name) is mounted read-only by the kernel and stays so: no line here.
+# Everything the box writes is on the data partition: the saves, the Wi-Fi
+# network, the journal, systemd's state (buildroot/README.md, Updates).
+PARTLABEL=applereplay-data  /var   ext4    rw,noatime                   0      2
+# Apple TV boot partition (boot.efi, mach_kernel, wifi.txt). Mounted when needed.
+PARTLABEL=boot      /boot/atv      vfat    noauto,nofail,umask=022       0      0

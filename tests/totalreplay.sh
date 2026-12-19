@@ -86,5 +86,125 @@ check "the new release's version of that file is the one kept" sh -c "
     '$P' '$T/new-conflict.hdv' cat /TOTAL.REPLAY/X/SAND.DIR/LEVEL.CHANGES > '$T/f' && cmp -s '$T/e' '$T/f'"
 check "carrying onto the same release changes nothing but the saves" sh -c "
     '$P' carry '$T/old.hdv' '$T/box.hdv' '$T/old.hdv' '$T/same.hdv' >/dev/null && cmp -s '$T/same.hdv' '$T/box.hdv'"
+"$P" carry "$T/old.hdv" "$T/box-hi.hdv" "$T/box.hdv" "$T/out3.hdv" > "$T/carry3.txt"; rc=$?
+"$P" carry "$T/old.hdv" "$T/box.hdv" "$T/box.hdv" "$T/out4.hdv" > "$T/carry4.txt"; rc4=$?
+check "a saved disk that has the box's save already: nothing lost, nothing listed as lost" sh -c "
+    [ $rc -eq 0 ] && [ $rc4 -eq 0 ] && cmp -s '$T/out4.hdv' '$T/box.hdv' &&
+    grep -q '^kept /TOTAL.REPLAY/X/SAND.DIR/LEVEL.CHANGES: the new disk has the same one' '$T/carry4.txt' || { cat '$T/carry4.txt'; exit 1; }"
+
+# --- tools/update-box totalreplay on a box played by a directory: its
+# commands run here, with / paths moved into the directory and sudo, chown,
+# install's owner and systemctl stood in for. Once as a Debian box, once as a
+# Buildroot one (whose release file must not change: it is read-only there).
+mkdir -p "$T/bin"
+printf '#!/bin/sh\nexec "$@"\n' > "$T/bin/sudo"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/chown"
+printf '#!/bin/sh\necho "$*" >> "$BOX/systemctl"\n' > "$T/bin/systemctl"
+# linapple stopped when asked to be, running otherwise.
+printf '#!/bin/sh\ntail -1 "$BOX/systemctl" 2>/dev/null | grep -qv "^stop"\n' > "$T/bin/pgrep"
+cat > "$T/bin/install" <<'EOF2'
+#!/bin/sh
+while [ $# -gt 2 ]; do shift; done
+[ -z "${FAIL_INSTALL:-}" ] || exit 1
+cp "$1" "$2" && chmod 755 "$2"
+EOF2
+cat > "$T/ssh" <<'EOF2'
+#!/bin/sh
+shift
+# Only where a path starts, and once: the project's own path may contain /tmp/.
+c=$(echo "$*" | sed -E "s,(^|[^A-Za-z0-9_./-])(/(var|etc|tmp|usr/local)/),\\1$BOX\\2,g")
+PATH=$(dirname "$0")/bin:$PATH RELEASE=$BOX/etc/applereplay-release exec sh -c "$c"
+EOF2
+chmod +x "$T/bin"/* "$T/ssh"
+tr_sum() { sha256sum < "$1" | cut -d' ' -f1; }
+old=$(tr_sum "$T/old.hdv")
+# The next release must be unlike the old one, as real ones are: about 4,000
+# blocks of other files changed.
+python3 -B - "$T/new.hdv" "$T/next.hdv" "$P" <<'EOF2'
+import importlib.machinery, importlib.util, sys
+l = importlib.machinery.SourceFileLoader("prodos", sys.argv[3])
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("prodos", l))
+l.exec_module(m)
+img = m.load(sys.argv[1])
+blocks = 0
+for path in sorted(img.files):
+    if path in ("/PREFS.CONF", "/X/SAND.DIR/LEVEL.CHANGES") or 0 in img.layout(path)[0]:
+        continue
+    data = bytes(b ^ 0xFF for b in img.read(path))
+    try:
+        img.write(path, data)
+    except ValueError:  # an empty file
+        continue
+    blocks += len(data) // 512
+    if blocks > 4000:
+        break
+open(sys.argv[2], "wb").write(img.data)
+EOF2
+next=$(tr_sum "$T/next.hdv")
+mkbox() {  # mkbox NAME DISK SYSTEM: a box, and an out/ with the old release kept
+    rm -rf "${T:?}/$1" && mkdir -p "$T/$1/var/games/apple2" "$T/$1/etc" "$T/$1/tmp" "$T/$1/usr/local/lib/totalreplay" "$T/$1/out/totalreplay"
+    cp "$2" "$T/$1/var/games/apple2/total-replay.hdv"
+    cp -p "$T/old.hdv" "$T/$1/out/totalreplay/$old.hdv" && touch -d 2026-01-01 "$T/$1/out/totalreplay/$old.hdv"
+    printf 'APPLEREPLAY_SYSTEM=%s\nKERNEL=x\nTOTALREPLAY_SHA256=%s\n' "$3" "$old" > "$T/$1/etc/applereplay-release"
+}
+ub() {  # ub BOX DISK ARGS: update-box totalreplay, DISK the one to put on
+    ub_box=$T/$1 ub_disk=$2; shift 2
+    BOX=$ub_box UPDATE_BOX_SSH=$T/ssh UPDATE_BOX_OUT=$ub_box/out UPDATE_BOX_POLL=0.05 TOTALREPLAY_HDV=$ub_disk \
+        "$PROJECT/tools/update-box" totalreplay "$@" fake > "$ub_box/log" 2>&1
+}
+has_save() { "$P" "$1" cat /TOTAL.REPLAY/X/SAND.DIR/LEVEL.CHANGES | cmp -s - "$T/b"; }
+"$P" "$T/box.hdv" cat /TOTAL.REPLAY/X/SAND.DIR/LEVEL.CHANGES > "$T/b"
+run_update() {  # run_update NAME SYSTEM RECORD PREVDIR KIOSK
+    mkbox "$1" "$T/box.hdv" "$2"
+    d=$T/$1 disk=$T/$1/var/games/apple2/total-replay.hdv
+    cp "$d/etc/applereplay-release" "$d/release.before"
+    ub "$1" "$T/next.hdv" --check && cmp -s "$disk" "$T/box.hdv" && [ ! -e "$d/systemctl" ] || { echo check; cat "$d/log"; return 1; }
+    ub "$1" "$T/next.hdv" || { cat "$d/log"; return 1; }
+    has_save "$disk" && ! cmp -s "$disk" "$T/box.hdv" && grep -q '2 saves carried, 0 not' "$d/log" &&
+        [ "$(grep -c '^TOTALREPLAY_' "$d$3")" = 2 ] && grep -qx "TOTALREPLAY_SHA256=$next" "$d$3" &&
+        cmp -s "$d$4/total-replay.hdv" "$T/box.hdv" && [ "$(tr '\n' ' ' < "$d/systemctl")" = "stop $5 start $5 " ] ||
+        { echo update; cat "$d/log" "$d$3" "$d/systemctl"; return 1; }
+}
+run_rollback() {  # run_rollback NAME RECORD-or-none PREVDIR
+    ub "$1" "$T/next.hdv" --rollback && cmp -s "$T/$1/var/games/apple2/total-replay.hdv" "$T/box.hdv" &&
+        cmp -s "$T/$1/etc/applereplay-release" "$T/$1/release.before" && [ ! -e "$T/$1$3" ] || { cat "$T/$1/log"; return 1; }
+    ! ub "$1" "$T/next.hdv" --rollback && grep -q 'nothing to roll back to' "$T/$1/log"
+}
+deb=/usr/local/lib/totalreplay/previous-totalreplay br=/var/lib/applereplay/previous-totalreplay
+check "update-box totalreplay, Debian: the next release with the saves, recorded, the old disk kept" \
+    run_update deb "" /etc/applereplay-release $deb getty@tty1
+check "its rollback puts the disk and the release file back, once" run_rollback deb x $deb
+check "update-box totalreplay, Buildroot: the same, all of it on the data partition" \
+    run_update br buildroot-2026.11 /var/lib/applereplay/totalreplay $br applereplay-kiosk
+check "the read-only release file was left alone" cmp "$T/br/etc/applereplay-release" "$T/br/release.before"
+check "its rollback puts the disk back, once" run_rollback br x $br
+check "and the record, which wasn't there before, is gone" [ ! -e "$T/br/var/lib/applereplay/totalreplay" ]
+
+# A box's own saved disk put on a fresh stick, then the next release: the
+# saves on the saved disk are saves still, not part of a release.
+saved_disk_then_next() {
+    mkbox sv "$T/old.hdv" buildroot-2026.11
+    ub sv "$T/box.hdv" && cmp -s "$T/sv/var/games/apple2/total-replay.hdv" "$T/box.hdv" &&
+        grep -qx "TOTALREPLAY_SHA256=$old" "$T/sv/var/lib/applereplay/totalreplay" || { cat "$T/sv/log"; return 1; }
+    ub sv "$T/next.hdv" && has_save "$T/sv/var/games/apple2/total-replay.hdv" &&
+        grep -q '2 saves carried, 0 not' "$T/sv/log" || { cat "$T/sv/log"; return 1; }
+}
+check "a saved disk put back, then the next release: its saves carry" saved_disk_then_next
+# As boxes updated before that was fixed have it: the saved disk recorded and
+# kept as if it were a release.
+old_record() {
+    mkbox rec "$T/box.hdv" ""
+    s=$(tr_sum "$T/box.hdv")
+    cp "$T/box.hdv" "$T/rec/out/totalreplay/$s.hdv"
+    sed -i "s/^TOTALREPLAY_SHA256=.*/TOTALREPLAY_SHA256=$s/" "$T/rec/etc/applereplay-release"
+    ub rec "$T/next.hdv" --check && grep -q '^  carried .*LEVEL.CHANGES' "$T/rec/log" || { cat "$T/rec/log"; return 1; }
+}
+check "also on a box whose record names the saved disk itself" old_record
+failed_install() {
+    mkbox bad "$T/box.hdv" buildroot-2026.11
+    ! (export FAIL_INSTALL=1; ub bad "$T/next.hdv") && cmp -s "$T/bad/var/games/apple2/total-replay.hdv" "$T/box.hdv" &&
+        [ ! -e "$T/bad/var/lib/applereplay/totalreplay" ] && [ "$(tail -1 "$T/bad/systemctl")" = "start applereplay-kiosk" ] || { cat "$T/bad/log"; return 1; }
+}
+check "an update that fails on the box leaves its disk as it was and starts the kiosk again" failed_install
 
 rm -rf "$T"

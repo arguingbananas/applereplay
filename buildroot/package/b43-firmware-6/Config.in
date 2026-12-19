@@ -1,0 +1,8 @@
+config BR2_PACKAGE_B43_FIRMWARE_6
+	bool "b43-firmware-6"
+	help
+	  Broadcom's firmware 784.2 for the Apple TV's AirPort card
+	  (BCM4321, driver b43): the version the Debian image uses and
+	  that was tested on the Apple TV. Buildroot's own b43-firmware
+	  is an older one. It can't be redistributed, so neither can an
+	  image with it.

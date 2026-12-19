@@ -1,0 +1,17 @@
+# What starts on this box: these and nothing else. Buildroot's default is to
+# enable every service a package installs.
+enable applereplay-splash.service
+enable applereplay-progress.service
+enable applereplay-address.service
+enable applereplay-fb-wc.service
+enable applereplay-hdmi-audio.service
+enable applereplay-kiosk.service
+enable applereplay-wifi.service
+enable nftables.service
+enable dhcpcd.service
+enable avahi-daemon.service
+enable avahi-daemon.socket
+enable sshd.service
+enable systemd-timesyncd.service
+enable triggerhappy.service
+disable *

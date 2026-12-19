@@ -1,0 +1,3 @@
+source "$BR2_EXTERNAL_APPLEREPLAY_PATH/package/b43-firmware-6/Config.in"
+source "$BR2_EXTERNAL_APPLEREPLAY_PATH/package/hda-verb/Config.in"
+source "$BR2_EXTERNAL_APPLEREPLAY_PATH/package/linapple/Config.in"
