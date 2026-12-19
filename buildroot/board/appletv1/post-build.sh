@@ -81,6 +81,10 @@ for line in 'Screen factor = 1.75' 'Fullscreen = 0' 'Caps Lock Mode = 0'; do
     grep -qx "$line" "$conf" || die "linapple.conf: no \"$line\""
 done
 
+# dhcpcd's configure adds this hook only when the build machine runs an NTP
+# daemon of its own; the box's time comes from systemd-timesyncd.
+rm -f "$T/usr/lib/dhcpcd/dhcpcd-hooks/50-ntp.conf"
+
 # Services that packages bring and this image replaces or doesn't want.
 rm -f "$T/usr/lib/systemd/system/xorg.service" "$T/usr/lib/udev/rules.d/triggerhappy.rules" \
     "$T/usr/lib/systemd/system/wpa_supplicant.service"

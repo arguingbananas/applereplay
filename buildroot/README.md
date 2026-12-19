@@ -185,6 +185,17 @@ summary gives hashes instead. `buildroot/build.sh contents` lists a build's
 files without the release file, whose build time always differs, so two machines'
 builds of a commit can be compared.
 
+Compared 2026-12-19: a build from nothing in an Ubuntu 24.04 container on two
+cores (four threads), 2 h 5 min, against the usual one on 28 threads of Ubuntu
+26.04 in another directory. The kernel and linapple came out byte for byte the
+same, as did 4,420 of 4,556 files. Of the 134 that differed, 128 programs and
+libraries had the same code and data, and differed only where Buildroot had
+blanked out the build directory's path, which is as long as that path; sshd
+(three programs) names the build machine's xauth, which nothing here uses; SDL2
+has a source path in a message; and two are descriptions (the package list
+says whether ccache was used). One file was there in only one of them, a
+dhcpcd hook for an NTP daemon the box doesn't have: it is now always left out.
+
 `buildroot/build.sh lint` is Buildroot's own style check of our packages
 (`tests/run buildroot` runs it when `env/root` has python3-magic and
 python3-flake8).
