@@ -1,7 +1,9 @@
 # What buildroot/build.sh and buildroot/mkimage.sh produced: the same promises
 # tests/image.sh checks on the Debian image, where they apply here. Reads
 # out/buildroot/rootfs.tar, com.apple.Boot.plist, mach_kernel and
-# applereplay.img. With TEST_QEMU=1 it also boots the image (about a minute).
+# applereplay.img. With TEST_QEMU=1 it also boots the image and
+# updates it (3 minutes). TEST_QEMU=boot and TEST_QEMU=update do half each, and
+# can run at once with a QEMU_PORT and TEST_SCRATCH each.
 B=$PROJECT/out/buildroot
 [ -f "$B/rootfs.tar" ] || skip "no out/buildroot/rootfs.tar (run buildroot/build.sh)"
 
@@ -132,21 +134,24 @@ else
     echo "  skip  the image's partitions (run buildroot/mkimage.sh)"
 fi
 
-if [ "${TEST_QEMU:-}" != 1 ]; then
+case ${TEST_QEMU:-} in 1 | boot | update) ;; *)
     echo "  skip  booting it in QEMU (TEST_QEMU=1)"
     return 0
-fi
+    ;;
+esac
+export QEMU_PORT="${QEMU_PORT:-2222}"
 
 # --- The image, booted in QEMU (what that can't show: buildroot/qemu.sh)
 check "there is a test image (buildroot/mkimage.sh test)" [ -f "$B/test.img" ] || return 1
+printf '[127.0.0.1]:%s %s\n' "$QEMU_PORT" "$(cut -d' ' -f1,2 "$B/testkeys/ssh_host_ed25519_key.pub")" >"$T/known_hosts"
+vm() {
+    ssh -F none -i "$B/testkeys/login" -o IdentitiesOnly=yes -o UserKnownHostsFile="$T/known_hosts" \
+        -o BatchMode=yes -o ConnectTimeout=5 -p "$QEMU_PORT" apple@127.0.0.1 "$@"
+}
+if [ "$TEST_QEMU" != update ]; then
 "$PROJECT/buildroot/qemu.sh" >"$T/qemu.log" 2>&1 &
 qemu=$!
 trap 'kill $qemu 2>/dev/null' EXIT
-printf '[127.0.0.1]:2222 %s\n' "$(cut -d' ' -f1,2 "$B/testkeys/ssh_host_ed25519_key.pub")" >"$T/known_hosts"
-vm() {
-    ssh -F none -i "$B/testkeys/login" -o IdentitiesOnly=yes -o UserKnownHostsFile="$T/known_hosts" \
-        -o BatchMode=yes -o ConnectTimeout=5 -p 2222 apple@127.0.0.1 "$@"
-}
 i=0
 while [ $i -lt 90 ] && ! vm true 2>/dev/null; do sleep 2; i=$((i + 1)); done
 check "it boots and answers SSH" vm true || return 1
@@ -172,7 +177,7 @@ check "the first boot filled /var: the saves and the home directory are apple's"
     [ "$(stat -c %U:%a /var/games/apple2/total-replay.hdv)" = apple:644 ] &&
     [ "$(stat -c %U:%a /home/apple)" = apple:750 ] && [ -d /var/log/journal/"$(cat /etc/machine-id)" ]'
 check "the boot picture's bar ran, and its time is kept for the next boot" vm '
-    [ "$(systemctl show -P Result -P ActiveState applereplay-progress | tr "\n" " ")" = "success inactive " ] &&
+    [ "$(systemctl show -P Result applereplay-progress)" = success ] && ! systemctl -q is-active applereplay-progress &&
     t=$(cat /var/lib/applereplay/splash-time) && echo "$t" && [ "$t" -gt 100 ] && [ "$t" -lt 12000 ]'
 check "avahi announces applereplay.local" vm '
     [ "$(busctl call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn)" = "s \"applereplay.local\"" ]'
@@ -185,14 +190,16 @@ check "it made no host keys of its own" vm '[ "$(ls /etc/ssh/ssh_host_*_key)" = 
 # the boot flags from the copy's boot partition, as the firmware does.
 kill $qemu 2>/dev/null
 wait $qemu 2>/dev/null
+fi
+[ "$TEST_QEMU" != boot ] || return 0
 cp --sparse=always "$B/test.img" "$B/update-test.img"
 rm -f "$T/stop"
 (while [ ! -f "$T/stop" ]; do QEMU_IMAGE=update-test.img "$PROJECT/buildroot/qemu.sh" >>"$T/qemu-update.log" 2>&1; done) &
 loop=$!
 trap 'touch "$T/stop"; pkill -P $loop; kill $loop 2>/dev/null; rm -f "$B/update-test.img"' EXIT
 # update-box's ssh, and an out/ whose system update-box takes for a newer one.
-printf '#!/bin/sh\nshift\nexec ssh -F none -i "%s" -o IdentitiesOnly=yes -o UserKnownHostsFile="%s" -o BatchMode=yes -o ConnectTimeout=5 -p 2222 apple@127.0.0.1 "$@"\n' \
-    "$B/testkeys/login" "$T/known_hosts" > "$T/ssh"
+printf '#!/bin/sh\nshift\nexec ssh -F none -i "%s" -o IdentitiesOnly=yes -o UserKnownHostsFile="%s" -o BatchMode=yes -o ConnectTimeout=5 -p %s apple@127.0.0.1 "$@"\n' \
+    "$B/testkeys/login" "$T/known_hosts" "$QEMU_PORT" > "$T/ssh"
 chmod +x "$T/ssh"
 O=$T/out/buildroot
 mkdir -p "$O"
