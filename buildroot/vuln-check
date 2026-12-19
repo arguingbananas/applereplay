@@ -2,8 +2,14 @@
 """What the Buildroot image lacks that has been fixed, from public data.
 
     buildroot/vuln-check > report.md      check (downloads; see below)
-    buildroot/vuln-check --record         after buildroot/build.sh: keep the
-                                          kernel's list of compiled files
+    buildroot/vuln-check --record         after buildroot/build.sh: keep its
+                                          lists of packages (buildroot/packages)
+                                          and compiled kernel files
+    buildroot/vuln-check --image DIR      check a built or running system instead
+                                          of the repository's configuration: DIR
+                                          holds its show-info.json.gz and
+                                          applereplay-release (tools/update-box
+                                          packages --check fetches them)
 
 Exits 0 when there is nothing to act on, 1 when there is, 2 when the check
 itself failed. The report (Markdown) says what and why.
@@ -32,6 +38,7 @@ output), --kernel-vulns (a directory laid out like vulns.git),
 line); --ignore and --kernel-sources replace those two files.
 """
 import argparse
+import gzip
 import json
 import os
 import re
@@ -48,6 +55,7 @@ REPO = os.path.dirname(HERE)
 OUT = os.path.join(REPO, "out", "buildroot")
 DATA = os.path.join(OUT, "vuln")
 IGNORE = os.path.join(HERE, "cve-ignore")
+PACKAGES = os.path.join(HERE, "packages")
 SOURCES = os.path.join(HERE, "kernel-sources.txt")
 NVD_URL = "https://github.com/fkie-cad/nvd-json-data-feeds/"
 KERNEL_VULNS_URL = "https://git.kernel.org/pub/scm/linux/security/vulns.git"
@@ -89,12 +97,31 @@ def buildroot_tag():
     return m.group(1)
 
 
-def make_sbom():
-    """Buildroot's SBOM of the image's configuration, with the NVD's matches."""
+def read_packages(path):
+    """buildroot/packages: 'NAME VERSION' lines."""
+    with open(path) as f:
+        return dict(line.split() for line in f if line.strip())
+
+
+def image_tag(path):
+    """The Buildroot release an image was built from, from its release file."""
+    with open(path) as f:
+        m = re.search(r"^APPLEREPLAY_SYSTEM=buildroot-([0-9][0-9.]*)$", f.read(), re.M)
+    if not m:
+        raise CheckFailed("%s names no Buildroot release" % path)
+    return m.group(1)
+
+
+def make_sbom(info=None):
+    """Buildroot's SBOM of the image's configuration, with the NVD's matches.
+    info: a built image's show-info instead of the repository's."""
     # cve-check imports distutils, which Python 3.12 dropped; setuptools brings it back.
     if subprocess.run([sys.executable, "-c", "import distutils.version"], capture_output=True).returncode:
         raise CheckFailed("Buildroot's cve-check needs distutils: install python3-setuptools")
-    info = run([os.path.join(HERE, "build.sh"), "make", "-s", "show-info"], cwd=REPO)
+    if info is None:
+        info = run([os.path.join(HERE, "build.sh"), "make", "-s", "show-info"], cwd=REPO)
+    else:
+        run([os.path.join(HERE, "build.sh"), "config"], cwd=REPO)  # for Buildroot's scripts
     src = os.path.join(OUT, "src")
     sbom = run([sys.executable, os.path.join(src, "utils", "generate-cyclonedx")], input=info)
     nvd = os.path.join(DATA, "nvd")
@@ -225,11 +252,20 @@ def newest_buildroot(tags, ours):
 def report(args):
     ignore = read_ignore(args.ignore)
     used = set()
+    info = None
+    if args.image:
+        with gzip.open(os.path.join(args.image, "show-info.json.gz")) as f:
+            info = f.read()
+        # cve-ignore explains the versions the repository builds ("fixed in
+        # 2.44"): for another version of a package a line says nothing.
+        recorded = read_packages(args.packages)
+        ignore = {k: v for k, v in ignore.items()
+                  if json.loads(info).get(k[1], {}).get("version") == recorded.get(k[1])}
     if args.sbom:
         with open(args.sbom) as f:
             sbom = json.load(f)
     else:
-        sbom = make_sbom()
+        sbom = make_sbom(info)
     linux = [c for c in sbom.get("components", []) if c.get("name") == "linux" and c.get("scope") != "excluded"]
     if not linux:
         raise CheckFailed("the SBOM has no kernel")
@@ -248,7 +284,7 @@ def report(args):
     else:
         with urllib.request.urlopen(KERNEL_RELEASES_URL, timeout=60) as r:
             releases = json.load(r)
-    tag = buildroot_tag()
+    tag = image_tag(os.path.join(args.image, "applereplay-release")) if args.image else buildroot_tag()
     if args.buildroot_tags:
         with open(args.buildroot_tags) as f:
             tags = [t.strip() for t in f if t.strip()]
@@ -289,7 +325,7 @@ def report(args):
     for cve, _, files, summary in unfixed:
         print("- %s: %s (%s)" % (cve, summary, ", ".join(files[:3])))
     print("\nExplained in buildroot/cve-ignore: %d." % len(used))
-    stale = sorted(set(ignore) - used)
+    stale = [] if args.image else sorted(set(ignore) - used)
     if stale:
         print("\nIn buildroot/cve-ignore but no longer found (the line can go):")
         for cve, name in stale:
@@ -298,17 +334,21 @@ def report(args):
 
 
 def record():
-    src = os.path.join(OUT, "kernel-sources.txt")
-    if not os.path.isfile(src):
-        sys.exit("vuln-check: no %s (buildroot/build.sh writes it)" % src)
-    shutil.copyfile(src, SOURCES)
-    print("kernel-sources.txt: %d files" % sum(1 for _ in open(SOURCES)))
+    for name, to, what in (("kernel-sources.txt", SOURCES, "files"), ("packages", PACKAGES, "packages")):
+        src = os.path.join(OUT, name)
+        if not os.path.isfile(src):
+            sys.exit("vuln-check: no %s (buildroot/build.sh writes it)" % src)
+        shutil.copyfile(src, to)
+        with open(to) as f:
+            print("buildroot/%s: %d %s" % (name, sum(1 for _ in f), what))
     return 0
 
 
 def main():
     p = argparse.ArgumentParser(description="What the Buildroot image lacks that has been fixed.")
-    p.add_argument("--record", action="store_true", help="copy the build's list of compiled kernel files")
+    p.add_argument("--record", action="store_true", help="copy the build's lists of packages and compiled kernel files")
+    p.add_argument("--image", metavar="DIR", help="check that system instead of the repository's configuration")
+    p.add_argument("--packages", default=PACKAGES, help="instead of buildroot/packages")
     p.add_argument("--sbom", help="cve-check's output instead of running it")
     p.add_argument("--kernel-vulns", help="a copy of the kernel's vulns.git instead of downloading it")
     p.add_argument("--kernel-releases", help="kernel.org's releases.json instead of downloading it")
