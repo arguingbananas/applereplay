@@ -18,7 +18,7 @@ cd "$R" || exit 1
 
 # shellcheck disable=SC3013 # dash and bash have -nt
 newer=$(cd "$PROJECT" && git ls-files buildroot overlay tools/fps logo/BootLogo.png |
-    grep -vE '^buildroot/((mkimage|qemu)\.sh|vuln-check|cve-ignore|kernel-sources\.txt)$|\.md$' |
+    grep -vE '^buildroot/((mkimage|qemu)\.sh|vuln-check|cve-ignore|packages|kernel-sources\.txt)$|\.md$' |
     while read -r f; do [ "$f" -nt out/buildroot/rootfs.tar ] && echo "$f"; done)
 check "out/buildroot/rootfs.tar is newer than its inputs (else run buildroot/build.sh)" \
     sh -c '[ -z "$1" ] || { echo "changed since the build: $1"; exit 1; }' sh "$(echo $newer)"
@@ -45,6 +45,21 @@ check "every program and library is 32-bit x86, and finds its libraries" sh -c '
 check "linapple has no libcurl and no OpenGL" sh -c '
     ! readelf -d usr/local/bin/linapple-sdl2 | grep -iE "NEEDED.*(curl|libGL)"'
 check "no compiler in the image" sh -c '! ls usr/bin | grep -E "^(i686-.*-)?(gcc|g\+\+|cc|c\+\+|cpp|clang)(-[0-9]+)?$"'
+
+check "the package list in the image is this build's, and the one recorded in buildroot/packages" sh -c '
+    cmp usr/share/applereplay/packages "$2/packages" && zcat usr/share/applereplay/show-info.json.gz | cmp - "$2/show-info.json" &&
+    { diff "$1/buildroot/packages" "$2/packages" || { echo "run buildroot/vuln-check --record"; exit 1; }; }' sh "$PROJECT" "$B"
+
+if [ -f "$B/kernel-sources.txt" ]; then
+    check "the files the kernel compiles are those recorded in buildroot/kernel-sources.txt" sh -c '
+        cmp "$1/buildroot/kernel-sources.txt" "$2/kernel-sources.txt" || { echo "run buildroot/vuln-check --record"; exit 1; }' sh "$PROJECT" "$B"
+fi
+
+if [ -d "$B/src" ] && "$PROJECT/env/run" python3 -c 'import magic, flake8' 2>/dev/null; then
+    check "Buildroot's own style check finds nothing in our packages (check-package)" "$PROJECT/env/run" buildroot/build.sh lint
+else
+    echo "  skip  check-package (needs out/buildroot/src, which buildroot/build.sh config fetches, and python3-magic and python3-flake8: env/bootstrap.sh, or in an older env/root env/run apt-get -o APT::Sandbox::User=root install python3-magic python3-flake8)"
+fi
 
 # --- Who can get in
 check "no account has a usable password, and root can't log in" sh -c '
@@ -122,26 +137,29 @@ check "the USB stick's drivers are built in (there is no initramfs)" sh -c '
 size=$(wc -c < "$B/bzImage")
 check "the kernel is under 6 MB ($size bytes; each MB is 2.4 s of boot)" [ "$size" -lt 6000000 ]
 
-if [ -f "$B/applereplay.img" ]; then
+# The stick's image, or where there is none (no assets or keys) the test image.
+IMG=applereplay
+[ -f "$B/$IMG.img" ] || IMG="test"
+if [ -f "$B/$IMG.img" ]; then
     check "partitions: boot, systems A and B, data; the flags name A (and -b.plist B), read-only" sh -c '
-        p=$("$1/env/run" sgdisk -p out/buildroot/applereplay.img | awk "/^ +[0-9]/ { print \$1, \$4 \$5, \$7 }" | tr "\n" " ")
+        p=$("$1/env/run" sgdisk -p out/buildroot/$2.img | awk "/^ +[0-9]/ { print \$1, \$4 \$5, \$7 }" | tr "\n" " ")
         [ "$p" = "1 511.0MiB boot 2 1024.0MiB applereplay-a 3 1024.0MiB applereplay-b 4 512.0MiB applereplay-data " ] || { echo "$p"; exit 1; }
         for x in 2: 3:-b; do
             id=$(sed -n "s/.*root=PARTUUID=\([0-9a-f-]*\) .*/\1/p" "$1/out/buildroot/com.apple.Boot${x#*:}.plist")
-            "$1/env/run" sgdisk -i ${x%%:*} out/buildroot/applereplay.img | grep -qi "unique GUID: $id" || exit 1
+            "$1/env/run" sgdisk -i ${x%%:*} out/buildroot/$2.img | grep -qi "unique GUID: $id" || exit 1
             grep -q "<string>root=PARTUUID=$id rootfstype=ext4 rootwait ro " "$1/out/buildroot/com.apple.Boot${x#*:}.plist" || exit 1
-        done' sh "$PROJECT"
+        done' sh "$PROJECT" "$IMG"
     check "system B is empty (zeros where a filesystem would start), and the bmap writes them" sh -c '
         [ "$(dd if="$1" bs=1M skip=1536 count=1 status=none | tr -d "\0" | wc -c)" = 0 ] &&
-        grep -q "<Range[^>]*> *393216-" "${1%.img}.bmap"' sh "$B/applereplay.img"
+        grep -q "<Range[^>]*> *393216-" "${1%.img}.bmap"' sh "$B/$IMG.img"
     check "the system image for tools/update-box: its hashes, and mach_kernel the one beside it" sh -c '
-        cd "$1" && grep -qE "^system [0-9a-f]{64} 1073741824$" applereplay-system.sha256 &&
-        [ "$(sed -n "s/^mach_kernel //p" applereplay-system.sha256)" = "$(sha256sum < mach_kernel | cut -d" " -f1)" ] &&
-        grep -q "^IMAGE_MADE=" applereplay-system.release' sh "$B"
+        cd "$1" && grep -qE "^system [0-9a-f]{64} 1073741824$" $2-system.sha256 &&
+        [ "$(sed -n "s/^mach_kernel //p" $2-system.sha256)" = "$(sha256sum < mach_kernel | cut -d" " -f1)" ] &&
+        grep -q "^IMAGE_MADE=" $2-system.release' sh "$B" "$IMG"
     check "the boot partition holds boot.efi, mach_kernel, the logo and Dummy.kext" "$PROJECT/env/run" sh -ec '
         for f in boot.efi mach_kernel com.apple.Boot.plist BootLogo.png System/Library/Extensions/Dummy.kext/Contents/Info.plist; do
-            mdir -b -i out/buildroot/applereplay.img@@1M "::/$f"
-        done'
+            mdir -b -i "out/buildroot/$1.img@@1M" "::/$f"
+        done' sh "$IMG"
 else
     echo "  skip  the image's partitions (run buildroot/mkimage.sh)"
 fi

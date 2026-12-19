@@ -20,7 +20,7 @@
 #
 # QEMU_APPEND adds kernel flags.
 #
-# Needs QEMU unpacked in out/qemu/root (docs/NOTES.md). QEMU_ACCEL=tcg runs
+# Needs QEMU unpacked in out/qemu/root (env/get-qemu.sh). QEMU_ACCEL=tcg runs
 # without KVM, on an emulated CPU that has no more than a Pentium M: an
 # instruction the Apple TV lacks then stops the program.
 set -eu
@@ -29,7 +29,7 @@ OUT=$REPO/out/buildroot
 Q=$REPO/out/qemu/root
 ACCEL=${QEMU_ACCEL:-kvm}
 die() { echo "buildroot/qemu.sh: $*" >&2; exit 1; }
-[ -x "$Q/usr/bin/qemu-system-i386" ] || die "no QEMU in out/qemu/root (see docs/NOTES.md)"
+[ -x "$Q/usr/bin/qemu-system-i386" ] || die "no QEMU in out/qemu/root (run env/get-qemu.sh)"
 [ "$ACCEL" != kvm ] || [ -w /dev/kvm ] || die "no access to /dev/kvm (QEMU_ACCEL=tcg works without)"
 PORT=${QEMU_PORT:-2222} RUN=qemu
 [ "$PORT" = 2222 ] || RUN=qemu-$PORT

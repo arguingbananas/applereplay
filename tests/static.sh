@@ -39,6 +39,12 @@ elif command -v pyflakes3 >/dev/null; then
 else
     echo "  skip  pyflakes (not installed: env/bootstrap.sh, or in an older env/root env/run apt-get -o APT::Sandbox::User=root install pyflakes3)"
 fi
+# The GitHub workflows (actionlint also runs shellcheck over their scripts).
+if command -v actionlint >/dev/null; then
+    check "actionlint finds nothing in the GitHub workflows" actionlint .github/workflows/*.yml
+else
+    echo "  skip  actionlint (not installed: https://github.com/rhysd/actionlint/releases; GitHub's Tests workflow runs 1.7.12)"
+fi
 if [ -x out/devroot/usr/bin/python3.11 ]; then
     P=$SCRATCH/py311
     rm -rf "$P"; mkdir -p "$P"
