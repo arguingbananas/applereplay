@@ -114,8 +114,14 @@ tools/update-box system --rollback  # boot the previous system again
   A, the data partition's check found it clean, the saves were intact, and B
   no longer counted as a system (`--check` said so, and a rollback to it was
   refused). A rewritten
-  stick still starts with Total Replay's own disk: carry the saves back with
-  `tools/update-box totalreplay` (not yet on this system, see below).
+  stick still starts with Total Replay's own disk: keep a copy of the box's
+  disk first, and put it back with `tools/update-box totalreplay` (next).
+- **Total Replay has its own updates.** A new system never touches the disk
+  with the saves, so a newer Total Replay goes on with
+  `tools/update-box totalreplay [--check|--rollback]`, as on the Debian image.
+  The previous disk and a record of the release (`/var/lib/applereplay/totalreplay`)
+  are kept on the data partition. `TOTALREPLAY_HDV=FILE` puts back a disk saved
+  from a box, saves and all.
 
 ## Vulnerabilities
 
@@ -241,7 +247,4 @@ on (57.8 GB, "USB DISK 3.0"), and a Kingston DataTraveler 3.0 (31 GB).
 - The boot picture's bar doesn't fill up; it lights when the address is known
   (noticed at the TV: with the splash on screen for 12 s, a bar that fills
   would be worth having).
-- `tools/update-box totalreplay` (another Total Replay release, the saves
-  carried) refuses this system: it keeps the previous disk and its release
-  lines on the system partition, which is read-only here.
 - linapple-sdl1, `linux-perf` and the other debugging tools.

@@ -29,6 +29,7 @@
 #                                      release, or a box's own saved disk
 #   tools/update-box totalreplay --rollback [host]
 #                                      the disk the box had before, back
+#                                      (all three on the Buildroot system too)
 #   tools/update-box kernel --check [host]
 #                                      the box's mach_kernel and boot flags
 #                                      against out/ (./build.sh, ./mkimage.sh)
@@ -60,7 +61,8 @@
 # LINAPPLE_UPDATED (the previous binaries and release file are kept in
 # /usr/local/lib/totalreplay/previous for rollback); a package upgrade adds
 # PACKAGES_UPDATED; an overlay update adds OVERLAY_UPDATED; a Total Replay
-# update rewrites TOTALREPLAY_SHA256 and adds TOTALREPLAY_UPDATED; a kernel
+# update rewrites TOTALREPLAY_SHA256 and adds TOTALREPLAY_UPDATED (on the
+# Buildroot system in /var/lib/applereplay/totalreplay); a kernel
 # update rewrites KERNEL and KERNEL_DEBIAN and adds KERNEL_UPDATED.
 set -eu
 
@@ -607,7 +609,23 @@ EOF
 # in assets/ during an update, is kept in out/totalreplay/, so the one a box
 # started from is there after assets/ moves on.
 TRDISK=/var/games/apple2/total-replay.hdv
+# Where the box keeps the previous disk, and TRREC: the file whose
+# TOTALREPLAY_ lines say which release is on it. On the Buildroot system both
+# are on the data partition (totalreplay_paths): the system partition is
+# read-only, and its release file names the disk that came with that system,
+# not the one the data partition has kept since the stick's first boot.
 TRPREV=/usr/local/lib/totalreplay/previous-totalreplay
+TRREC=/etc/applereplay-release
+KIOSK=getty@tty1
+totalreplay_paths() {
+    rel=$(box cat /etc/applereplay-release 2>/dev/null) ||
+        die "$host has no /etc/applereplay-release: rewrite its stick first"
+    is_buildroot "$rel" || return 0
+    TRPREV=$SYSREC/previous-totalreplay
+    TRREC=$SYSREC/totalreplay
+    KIOSK=applereplay-kiosk
+    [ -n "$check_only" ] || box "sudo mkdir -p $SYSREC" || die "can't write $SYSREC on $host"
+}
 # A disk is a release only if tools/totalreplay-releases lists it; others in
 # out/totalreplay/ are left alone (until 1.0.4 a box's saved disk, put back
 # with TOTALREPLAY_HDV, was kept there as if it were one).
@@ -639,23 +657,22 @@ keep_release() {
     [ ! -f "$S/$1.hdv" ] || return 0
     cp "$2" "$S/$1.tmp" && mv "$S/$1.tmp" "$S/$1.hdv" || { rm -f "$S/$1.tmp"; die "couldn't keep the release's disk in $S"; }
 }
-# kiosk_stop: the kiosk (tty1's login, X, linapple) stopped. Until kiosk_start,
-# any exit starts it again, so a failure never leaves the TV blank.
+# kiosk_stop: the kiosk (tty1's login or the kiosk service, X, linapple)
+# stopped. Until kiosk_start, any exit starts it again, so a failure never leaves the TV blank.
 kiosk_stop() {
-    trap 'box "sudo systemctl start getty@tty1" >/dev/null 2>&1 || true' EXIT
-    box 'sudo systemctl stop getty@tty1; i=0; while pgrep -x linapple-sdl2 >/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done; ! pgrep -x linapple-sdl2 >/dev/null' ||
+    trap 'box "sudo systemctl start $KIOSK" >/dev/null 2>&1 || true' EXIT
+    box "sudo systemctl stop $KIOSK;"' i=0; while pgrep -x linapple-sdl2 >/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done; ! pgrep -x linapple-sdl2 >/dev/null' ||
         die "linapple didn't stop"
 }
 kiosk_start() {
     trap - EXIT
-    box 'sudo systemctl start getty@tty1'
+    box "sudo systemctl start $KIOSK"
     wait_running
 }
 
 totalreplay() {
     box true || die "can't reach $host"
-    debian_only
-    box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
+    totalreplay_paths
     if [ -n "$rollback_overlay" ]; then totalreplay_rollback; return; fi
     new=${TOTALREPLAY_HDV:-$PROJECT/assets/total-replay.hdv}
     [ -f "$new" ] || die "no $new (the release to put on the box; TOTALREPLAY_HDV names another)"
@@ -692,7 +709,7 @@ totalreplay() {
     # The release the box started from: the one its record names; or, when the
     # record names none (a saved disk, before 1.0.4), the one its disk is
     # closest to.
-    oldsum=$(box cat /etc/applereplay-release | val TOTALREPLAY_SHA256)
+    oldsum=$(box "cat $TRREC 2>/dev/null || true" | val TOTALREPLAY_SHA256)
     oldrel=
     if [ -n "$oldsum" ] && [ -n "$(release_path "$oldsum")" ]; then
         oldrel=$oldsum
@@ -728,16 +745,17 @@ totalreplay() {
     box "cat > $TRDISK.new" < "$W/new.hdv" && box "set -eu
         [ \"\$(sha256sum < $TRDISK.new | cut -d' ' -f1)\" = $sum ] || { echo 'the new disk arrived damaged' >&2; rm -f $TRDISK.new; exit 1; }
         sudo rm -rf $TRPREV && sudo mkdir -p $TRPREV
-        sudo cp -p $TRDISK /etc/applereplay-release $TRPREV/
+        sudo cp -p $TRDISK $TRPREV/
+        if [ -f $TRREC ]; then sudo cp -p $TRREC $TRPREV/applereplay-release; else sudo touch $TRPREV/applereplay-release; fi
         sudo chown apple:apple $TRDISK.new && sudo chmod 644 $TRDISK.new
-        { grep -v -E '^TOTALREPLAY_(SHA256|UPDATED)=' /etc/applereplay-release
+        { grep -v -E '^TOTALREPLAY_(SHA256|UPDATED)=' $TRREC 2>/dev/null || true
           echo 'TOTALREPLAY_SHA256=$newrel'
           echo 'TOTALREPLAY_UPDATED=\"$when: $carried saves carried, $lost not, by tools/update-box\"'; } > /tmp/release-new
-        sudo install -m 644 /tmp/release-new /etc/applereplay-release.new
+        sudo install -m 644 /tmp/release-new $TRREC.new
         rm /tmp/release-new
         sync
         sudo mv $TRDISK.new $TRDISK
-        sudo mv /etc/applereplay-release.new /etc/applereplay-release
+        sudo mv $TRREC.new $TRREC
         sync" ||
         { kiosk_start; die "installing the new disk failed; the box keeps its own"; }
     kiosk_start
@@ -746,12 +764,19 @@ totalreplay() {
 totalreplay_rollback() {
     box "test -f $TRPREV/total-replay.hdv" || die "nothing to roll back to on $host"
     kiosk_stop
-    upload_kernel_tool
+    # Debian's release file has other lines too (release-merge puts back only
+    # these); Buildroot's record has nothing else.
+    if [ "$TRREC" = /etc/applereplay-release ]; then
+        upload_kernel_tool
+        back="sudo $K release-merge $TRPREV/applereplay-release '^TOTALREPLAY_'"
+    else
+        back="if [ -s $TRPREV/applereplay-release ]; then sudo cp $TRPREV/applereplay-release $TRREC; else sudo rm -f $TRREC; fi"
+    fi
     box "set -eu
         sudo install -o apple -g apple -m 644 $TRPREV/total-replay.hdv $TRDISK.new
         sync
         sudo mv $TRDISK.new $TRDISK
-        sudo $K release-merge $TRPREV/applereplay-release '^TOTALREPLAY_'
+        $back
         sync
         sudo rm -rf $TRPREV" ||
         { kiosk_start; die "the rollback failed; the previous disk is still in $TRPREV (run this again)"; }
