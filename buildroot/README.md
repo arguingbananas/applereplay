@@ -182,7 +182,10 @@ rules, `wifi.txt`, sshd's settings. What differs:
 
 - The kiosk is a systemd service, not a login on tty1. X runs as root; the session
   inside it runs as `apple` and can't gain privileges, not even with sudo.
-- The boot picture is drawn by BusyBox's `fbsplash`, not Plymouth.
+- The boot picture is drawn by BusyBox's `fbsplash`, not Plymouth. Its bar
+  fills the same way, by the clock: in the time the last boot took (kept in
+  `/var/lib/applereplay/splash-time`; 10 s on a first boot), the last block when
+  the address is known.
 - One dhcpcd looks after both interfaces; there is no ifupdown.
 - systemd starts only what `10-applereplay.preset` names.
 
@@ -244,7 +247,4 @@ on (57.8 GB, "USB DISK 3.0"), and a Kingston DataTraveler 3.0 (31 GB).
 
 ## Not there yet
 
-- The boot picture's bar doesn't fill up; it lights when the address is known
-  (noticed at the TV: with the splash on screen for 12 s, a bar that fills
-  would be worth having).
 - linapple-sdl1, `linux-perf` and the other debugging tools.

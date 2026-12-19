@@ -11,6 +11,8 @@ ExecStart=/usr/local/sbin/applereplay-splash address
 # Root only to write to the framebuffer.
 CapabilityBoundingSet=
 NoNewPrivileges=yes
+# /var/lib/applereplay, for the bar's time.
+StateDirectory=applereplay
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

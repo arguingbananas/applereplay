@@ -1,0 +1,28 @@
+[Unit]
+Description=Fill the bar under the boot picture
+DefaultDependencies=no
+# With the picture, long before /var is there; applereplay-address stops it.
+After=applereplay-splash.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+ExecStart=/usr/local/sbin/applereplay-splash progress
+# It only draws.
+Nice=5
+# Root only to write to the framebuffer. Nothing here that waits for /tmp or
+# /var, or keeps it from seeing /var once that is mounted.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=char-fb rw
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=sysinit.target
