@@ -4,7 +4,8 @@
 #   skip "why"                         skips the rest of this file
 #   box command...                     runs a command on the Apple TV
 PROJECT=$(cd "$TESTS/.." && pwd)
-SCRATCH=$PROJECT/out/test
+SCRATCH=${TEST_SCRATCH:-$PROJECT/out/test}  # another, to run two at once
+mkdir -p "$SCRATCH"
 passed=0
 failed=0
 
