@@ -1,5 +1,8 @@
 # Read last, so it wins over the packages' own. Only sudo stays setuid root.
 /usr/bin/busybox f 755 0 0 - - - - -
 /usr/libexec/dbus-daemon-launch-helper f 755 0 0 - - - - -
+# makedevs makes it 777 as the parent of systemd's own entries (coredump,
+# pstore, timesync) unless it is named here.
+/var/lib/systemd d 755 0 0 - - - - -
 /var/games/apple2 d 755 1000 1000 - - - - -
 /home/apple d 750 1000 1000 - - - - -

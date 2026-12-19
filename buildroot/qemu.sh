@@ -3,6 +3,11 @@
 # controller with 256 MB, like the Apple TV. The image isn't changed.
 #   buildroot/qemu.sh         run until Ctrl+C (QEMU_QUIET=1: with exactly the
 #                             Apple TV's kernel flags, for what the TV shows)
+# QEMU_IMAGE=FILE boots another image in out/buildroot, and keeps what the
+# box writes to it (tests/buildroot.sh's update test). The kernel flags come
+# from the image's own boot partition, as boot.efi reads them, so they name
+# system A or B; the kernel itself is out/buildroot/bzImage either way (QEMU
+# can't run mach_kernel). A reboot ends QEMU (-no-reboot).
 # SSH:          ssh -p 2222 -i out/buildroot/testkeys/login apple@127.0.0.1
 # The monitor:  out/buildroot/qemu/monitor (screendump FILE, system_powerdown)
 # The serial console (kernel and systemd messages): out/buildroot/qemu/serial.log
@@ -27,8 +32,13 @@ die() { echo "buildroot/qemu.sh: $*" >&2; exit 1; }
 mkdir -p "$OUT/qemu"
 rm -f "$OUT/qemu/monitor"
 
+IMAGE=${QEMU_IMAGE:-test.img} SNAPSHOT=on
+[ -z "${QEMU_IMAGE:-}" ] || SNAPSHOT=off
+case $IMAGE in */* | -*) die "QEMU_IMAGE is a file name in out/buildroot" ;; esac
+[ -f "$OUT/$IMAGE" ] || die "no out/buildroot/$IMAGE (buildroot/mkimage.sh test)"
 # The Apple TV's own flags, with the messages on the serial port as well.
-flags=$(sed -n '/Kernel Flags/{n;s/.*<string>\(.*\)<\/string>.*/\1/p}' "$OUT/com.apple.Boot.plist")
+flags=$("$REPO/env/run" mtype -i "out/buildroot/$IMAGE@@1M" ::com.apple.Boot.plist |
+    sed -n '/Kernel Flags/{n;s/.*<string>\(.*\)<\/string>.*/\1/p}')
 [ -n "$flags" ] || die "no kernel flags in com.apple.Boot.plist"
 [ "${QEMU_QUIET:-}" = 1 ] || flags=$(echo "$flags" | sed 's/ quiet / /; s/loglevel=3/loglevel=6/; s/systemd.show_status=false/systemd.show_status=true/')
 
@@ -40,7 +50,7 @@ exec bwrap --ro-bind "$REPO/env/root" / --ro-bind "$Q" /mnt --proc /proc --dev /
     /mnt/usr/bin/qemu-system-i386 -L /mnt/usr/share/qemu -L /mnt/usr/share/seabios \
     -accel "$ACCEL" -cpu coreduo,-pni,-monitor -smp 1 -m 256 \
     -kernel bzImage -append "$flags console=ttyS0 vga=0x344 ${QEMU_APPEND:-}" \
-    -drive file=test.img,format=raw,snapshot=on,if=none,id=stick \
+    -drive file="$IMAGE",format=raw,snapshot=$SNAPSHOT,if=none,id=stick \
     -device usb-ehci,id=ehci -device usb-storage,bus=ehci.0,drive=stick -device usb-kbd,bus=ehci.0 \
     -vga std -display none -serial file:qemu/serial.log \
     -monitor unix:qemu/monitor,server=on,wait=off \

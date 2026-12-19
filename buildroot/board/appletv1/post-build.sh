@@ -90,9 +90,32 @@ rm -f "$T/usr/lib/systemd/system/getty@.service" "$T/usr/lib/systemd/system/seri
     "$T/usr/lib/systemd/system/autovt@.service"
 rm -rf "$T/etc/systemd/system/getty.target.wants"
 
-# dhcpcd writes the real one.
+install -d "$T/boot/atv" "$T/var/games/apple2" "$T/var/log/journal"
+
+# The system partition stays read-only (overlay/etc/fstab); what changes while
+# the box runs lives under /var, on the data partition. Buildroot moves this
+# /var to /usr/share/factory/var in the image and copies what /var lacks back
+# at boot (tmpfiles.d), so a new system brings new directories but never
+# overwrites a save. The target directory is reused between builds: each step
+# below can run again.
+# dhcpcd writes resolv.conf through the link (cat >), so into /run.
 rm -f "$T/etc/resolv.conf"
-install -d "$T/boot/atv" "$T/etc/wpa_supplicant" "$T/var/games/apple2" "$T/var/log/journal"
+ln -s ../run/resolv.conf "$T/etc/resolv.conf"
+# The Wi-Fi network set over SSH (tools/update-box wifi).
+rm -rf "$T/etc/wpa_supplicant"
+install -d -m 755 "$T/var/lib/wpa_supplicant"
+ln -s ../var/lib/wpa_supplicant "$T/etc/wpa_supplicant"
+# apple's home (linapple's settings, written at each start). The login key
+# isn't kept there but in /etc/ssh/authorized_keys (mkimage.sh), so it comes
+# with each new system.
+if [ ! -L "$T/home" ]; then
+    rm -rf "$T/var/home"
+    mv "$T/home" "$T/var/home"
+    ln -s var/home "$T/home"
+fi
+# Its own file, so the shared settings from overlay/ stay as they are.
+printf '%s\n' '# The login key comes with the system partition (buildroot/mkimage.sh).' \
+    'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' > "$T/etc/ssh/sshd_config.d/applereplay-keys.conf"
 
 # The boot picture: PNG to PPM, which is what fbsplash draws.
 S=$T/usr/share/applereplay/splash
