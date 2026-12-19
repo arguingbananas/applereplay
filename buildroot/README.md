@@ -32,12 +32,13 @@ buildroot/mkimage.sh        # out/buildroot/applereplay.img, with your keys
 perl, python3 and patch, about 15 GB of disk, and no assets or keys, so it can
 run on another machine: copy `out/buildroot/rootfs.tar` and `bzImage` back.
 The first build compiles everything, the compiler included; later ones only
-what changed (`buildroot/build.sh make linux-rebuild`, for example, after
+what changed (`buildroot/build.sh make linux-reconfigure`, then again without arguments, after
 editing `linux.config`).
 
 Try it in QEMU, with throwaway keys, then run its tests:
 
 ```sh
+env/get-qemu.sh             # QEMU into out/qemu, once
 buildroot/mkimage.sh test
 buildroot/qemu.sh
 TEST_QEMU=1 tests/run buildroot
@@ -152,14 +153,41 @@ distutils.
   listed for information.
 - **Buildroot:** a newer point release of the pinned version.
 
+**What a running box lacks:** each system carries the list of what is in it
+(`/usr/share/applereplay`), so `tools/update-box packages --check` fetches that
+list and checks it the same way, against the box's own versions rather than the
+repository's. `cve-ignore`'s reasons are about the recorded versions, so they
+count only for a package the box has at that version. The recorded list is
+[`packages`](packages): after changing the packages or the kernel, run
+`buildroot/vuln-check --record` and commit it with `kernel-sources.txt`
+(`tests/run buildroot` fails until that is done).
+
 A GitHub workflow (`.github/workflows/buildroot-vulnerabilities.yml`) runs it
 every Monday and keeps an issue, "Fixes the Buildroot image lacks", open while
-there is something to act on. The first run, 2026-12-18 (kernel 6.18.68,
+there is something to act on; on a pull request that touches `buildroot/` it only
+reports. GitHub runs the weekly check only once the workflow is on `main`. The first run, 2026-12-18 (kernel 6.18.68,
 Buildroot 2026.11, both the newest): nothing to act on; 16 package CVEs
 explained in `cve-ignore` (5 already fixed in the versions built, 6 in code not
 built or not used, 5 low: a local denial of service in avahi and BusyBox crashes
-on crafted scripts); 45 kernel CVEs that no 6.18 release fixes yet, about 20 of
-them in BPF.
+on crafted scripts); 42 kernel CVEs that no 6.18 release fixes yet, about 20 of
+them in BPF. (It said 45 then: three were already fixed in 6.18.68, in records
+written in a way the check misread until 2026-12-19.)
+
+## On GitHub
+
+`.github/workflows/buildroot-build.yml` compiles the whole system from its pins
+every Wednesday and for changes that reach it, then boots and updates it in
+QEMU (`TEST_QEMU=1 tests/run buildroot`). It has neither Apple's boot.efi nor
+Total Replay, so `buildroot/mkimage.sh standin` puts empty files in their place:
+the emulator starts on an empty disk. What it can't show is the Apple TV itself.
+The image isn't uploaded, since it holds the Wi-Fi card's firmware; the run's
+summary gives hashes instead. `buildroot/build.sh contents` lists a build's
+files without the release file, whose build time always differs, so two machines'
+builds of a commit can be compared.
+
+`buildroot/build.sh lint` is Buildroot's own style check of our packages
+(`tests/run buildroot` runs it when `env/root` has python3-magic and
+python3-flake8).
 
 ## How it is put together
 
@@ -173,7 +201,7 @@ them in BPF.
 | `package/` | linapple (at `../build.sh`'s pin), `hda-verb` and the Wi-Fi card's firmware |
 | `mkimage.sh` | adds the private parts and makes the stick's image (see Updates) and the system image `tools/update-box system` sends |
 | `qemu.sh` | boots the test image |
-| `vuln-check`, `cve-ignore`, `kernel-sources.txt` | what has been fixed that the image lacks (see Vulnerabilities) |
+| `vuln-check`, `cve-ignore`, `packages`, `kernel-sources.txt` | what has been fixed that the image lacks (see Vulnerabilities) |
 
 What was proven at the TV on Debian is used unchanged: X on the firmware's
 framebuffer without a mode change, the write-combining and HDMI sound services,
@@ -245,6 +273,13 @@ on (57.8 GB, "USB DISK 3.0"), and a Kingston DataTraveler 3.0 (31 GB).
   from power-on). The cable back in: Ethernet's address 6 s later, its route
   first again.
 
+The same checks as for the Debian image run against a box on this system:
+`TEST_BOX=1 tests/run box`. `tests/run keys` skips its part on the box, which has no
+python3.
+
 ## Not there yet
 
+- What `tests/perf.sh` (linapple's speed on fixed scenes) and screenshots need:
+  python3 and ImageMagick aren't on the box. A second, larger system for the
+  other partition could carry them.
 - linapple-sdl1, `linux-perf` and the other debugging tools.

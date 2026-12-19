@@ -177,7 +177,8 @@ image's fallback) instead, in `out/devbuild/sdl1`.
 tests/run                # everything that needs no Apple TV (see below for how long)
 tests/run static         # one test by name (the files in tests/): static, image,
                          # stretch, screen-factor, keys, devroot, linapple-upstream,
-                         # totalreplay, update-box, wifi, box, perf
+                         # totalreplay, update-box, wifi, box, perf; buildroot,
+                         # buildroot-splash, buildroot-vuln (see buildroot/)
 TEST_BOX=1 tests/run     # also checks a running box: services, display and sound setup, 60 fps
 ```
 
@@ -191,7 +192,8 @@ from a few minutes to half an hour, depending on the number of CPU cores,
 later ones about a minute and a half. The
 shell scripts are checked with [shellcheck](https://www.shellcheck.net) and the
 Python scripts with [pyflakes](https://github.com/PyCQA/pyflakes), both
-installed by `env/bootstrap.sh`.
+installed by `env/bootstrap.sh`; the GitHub workflows with
+[actionlint](https://github.com/rhysd/actionlint), where that is installed.
 
 ## Write the stick
 
@@ -318,6 +320,16 @@ address, then Total Replay, about a minute after power-on.
 `docs/NOTES.md` has the full engineering notes: what was tried, what was
 measured and why things are the way they are.
 
+## The Buildroot system (experimental)
+
+Debian stops supporting 32-bit kernels with Debian 12, in 2028. For the time
+after that, [`buildroot/`](buildroot/README.md) builds the same games box
+another way: a small system compiled from source with
+[Buildroot](https://buildroot.org) and a current kernel. On the Apple TV it
+reaches Total Replay's menu about 23 seconds sooner, and it is updated as a
+whole, with the previous system kept to go back to. The Debian image described
+on this page is still the one to use; this one is for trying, on a spare stick.
+
 ## Working on this with Claude Code
 
 The project was built with [Claude Code](https://claude.com/claude-code) (see
@@ -339,13 +351,17 @@ applereplay stands on these projects:
   DistroHopper39B, which make Linux on the Apple TV possible.
 - [cctools-port](https://github.com/tpoechtrager/cctools-port) by Thomas
   Pöchtrager, Apple's linker for Linux, which links `mach_kernel`.
+- [Buildroot](https://buildroot.org), which builds the experimental second
+  system, and the Linux kernel's long-term releases.
 - [Debian](https://www.debian.org), still shipping a 32-bit kernel, and the
   authors of every package in the image: Linux, X.Org, SDL, avahi, Plymouth
   and the rest.
 - The build and test tools: [mmdebstrap](https://gitlab.mister-muffin.de/josch/mmdebstrap),
   [bubblewrap](https://github.com/containers/bubblewrap),
   [ShellCheck](https://www.shellcheck.net),
-  [pyflakes](https://github.com/PyCQA/pyflakes), and
+  [pyflakes](https://github.com/PyCQA/pyflakes),
+  [actionlint](https://github.com/rhysd/actionlint),
+  [QEMU](https://www.qemu.org), and
   [doctest](https://github.com/doctest/doctest), which linapple's own tests use.
 
 Our fixes to these projects are meant to go back upstream; `docs/NOTES.md` lists
@@ -366,6 +382,10 @@ What the build uses keeps its own license:
 - cctools-port: the Apple Public Source License 2.0. It is a build tool only;
   nothing from it ends up in the image.
 - Apple's `boot.efi`: Apple's, proprietary. That is why you fetch it yourself.
+- The Buildroot system's packages: each under its own license, nearly all free
+  software; `buildroot/build.sh make legal-info` collects the license texts and
+  sources. The exception is the same Wi-Fi firmware as below, so don't share
+  that image either. Buildroot itself is GPL-2.0-or-later.
 - Debian's packages: each under its own license. All but two come from
   Debian's main archive, so they are free software (the GPL, LGPL, MIT, BSD
   and others). The two from Debian's contrib section are for Wi-Fi:
