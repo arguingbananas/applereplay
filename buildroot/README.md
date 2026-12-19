@@ -100,7 +100,20 @@ tools/update-box system --rollback  # boot the previous system again
 - **Tried in QEMU** (`TEST_QEMU=1 tests/run buildroot`): a box on system A
   updated to B (written and read back in 36 s, the whole update a minute),
   rolled back to A, a second rollback refused, and an update from a damaged
-  download refused with A still running. Not yet on the Apple TV. A rewritten
+  download refused with A still running.
+- **On the Apple TV** (2026-12-19, the USB 3.0 stick rewritten with this
+  layout, Ethernet connected): the first boot filled the data partition
+  (systemd 23.6 s, no failed services, 60 fps). An update from A to B took
+  3 min 54 s: 166 s to write the system and read it back over Ethernet (the
+  single core unpacking it, the stick at USB 2.0 speed), then the reboot; B
+  came up read-only with the Wi-Fi network and Total Replay's saves from the
+  data partition, 60 fps, and from boot.efi's logo to Total Replay's menu
+  34.4 s (from a phone video; 33.5 s before the new layout). A rollback to A
+  took a minute. Then the power cord was pulled while an update wrote B:
+  update-box said the write failed and that the box still boots A; it booted
+  A, the data partition's check found it clean, the saves were intact, and B
+  no longer counted as a system (`--check` said so, and a rollback to it was
+  refused). A rewritten
   stick still starts with Total Replay's own disk: carry the saves back with
   `tools/update-box totalreplay` (not yet on this system, see below).
 
@@ -228,8 +241,6 @@ on (57.8 GB, "USB DISK 3.0"), and a Kingston DataTraveler 3.0 (31 GB).
 - The boot picture's bar doesn't fill up; it lights when the address is known
   (noticed at the TV: with the splash on screen for 12 s, a bar that fills
   would be worth having).
-- An update, a rollback and a power pull during an update, on the Apple TV
-  (done in QEMU, see Updates).
 - `tools/update-box totalreplay` (another Total Replay release, the saves
   carried) refuses this system: it keeps the previous disk and its release
   lines on the system partition, which is read-only here.
