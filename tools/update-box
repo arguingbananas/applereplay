@@ -36,6 +36,15 @@
 #                                      reboot, check it comes back on them
 #   tools/update-box kernel --rollback [host]
 #                                      the previous ones back, and reboot
+#   tools/update-box system --check [host]
+#                                      the Buildroot system: which of its two
+#                                      system partitions the box runs, and that
+#                                      system against out/buildroot's
+#   tools/update-box system [host]     write out/buildroot's system to the
+#                                      other partition, boot it, check it
+#                                      (UPDATE_BOX_SYSTEM=test: the test image's)
+#   tools/update-box system --rollback [host]
+#                                      boot the previous system again
 #   tools/update-box wifi [host]       set the Wi-Fi network (asks for its name
 #                                      and password here; only a hashed key
 #                                      goes to the box) and join it
@@ -44,8 +53,8 @@
 #                                      wlan0's state
 #   tools/update-box wifi --off [host] forget the network set here (a wifi.txt
 #                                      on the boot partition still wins)
-# A box that doesn't come back after a kernel update needs its stick: put it
-# in this computer and run tools/boot-recover (no root needed).
+# A box that doesn't come back after a kernel or system update needs its
+# stick: put it in this computer and run tools/boot-recover (no root needed).
 # host defaults to apple@applereplay.local. The box's /etc/applereplay-release
 # is kept true: a linapple update rewrites its linapple lines and adds
 # LINAPPLE_UPDATED (the previous binaries and release file are kept in
@@ -64,8 +73,8 @@ check_only=
 rollback_overlay=
 wifi_off=
 case $cmd:${1:-} in
-packages:--check | overlay:--check | totalreplay:--check | kernel:--check) check_only=1; shift ;;
-overlay:--rollback | totalreplay:--rollback | kernel:--rollback) rollback_overlay=1; shift ;;
+packages:--check | overlay:--check | totalreplay:--check | kernel:--check | system:--check) check_only=1; shift ;;
+overlay:--rollback | totalreplay:--rollback | kernel:--rollback | system:--rollback) rollback_overlay=1; shift ;;
 wifi:--check) check_only=1; shift ;;
 wifi:--off) wifi_off=1; shift ;;
 esac
@@ -76,7 +85,7 @@ die() { echo "update-box: $*" >&2; exit 1; }
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 2; }
 # The usage needs no key, so it comes before the key checks.
 case $cmd in
-status | wifi | kernel | linapple | rollback | packages | overlay | totalreplay) ;;
+status | wifi | kernel | system | linapple | rollback | packages | overlay | totalreplay) ;;
 *) usage ;;
 esac
 # UPDATE_BOX_SSH: a command to run instead of ssh (tests/update-box.sh plays
@@ -106,9 +115,23 @@ upload_kernel_tool() {
     box "sudo install -m 755 /tmp/update-box-kernel.sh $K && rm /tmp/update-box-kernel.sh"
 }
 
+# is_buildroot RELEASE: the box runs the Buildroot system (buildroot/), not
+# the Debian image.
+is_buildroot() { case $(echo "$1" | val APPLEREPLAY_SYSTEM) in buildroot-*) return 0 ;; esac; return 1; }
+debian_only() {
+    if is_buildroot "$(box cat /etc/applereplay-release 2>/dev/null)"; then
+        die "$host runs the Buildroot system, which is updated as a whole: tools/update-box system"
+    fi
+}
+
 status() {
     rel=$(box cat /etc/applereplay-release 2>/dev/null) ||
         die "$host has no /etc/applereplay-release (an image from before 2026-11-28: rewrite its stick)"
+    if is_buildroot "$rel"; then
+        check_only=1
+        system
+        return
+    fi
     want=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe)
     tree=$(git -C "$PROJECT" rev-parse --short=12 'HEAD^{tree}')
     btree=$(echo "$rel" | val APPLEREPLAY_TREE)
@@ -136,6 +159,7 @@ status() {
 
 linapple() {
     box true || die "can't reach $host"
+    debian_only
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
     "$PROJECT/env/linapple-src"
     [ -x "$OUT/devroot/usr/bin/setarch" ] || "$PROJECT/env/devroot" init
@@ -184,6 +208,7 @@ linapple() {
 }
 
 rollback() {
+    debian_only
     box "test -f $PREV/linapple-sdl2 && test -f $PREV/applereplay-release" ||
         die "nothing to roll back to on $host"
     upload_kernel_tool
@@ -304,6 +329,7 @@ kernel_behind() {
 packages() {
     mkdir -p "$OUT/test"   # for the box's package list, below
     list=$(swaps) || exit 1
+    debian_only
     box true || die "can't reach $host"
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
     echo "Fetching Debian's package lists on the box..."
@@ -498,6 +524,7 @@ overlay_compare() {
 
 overlay() {
     box true || die "can't reach $host"
+    debian_only
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
     box 'cat > /tmp/update-box-overlay' < "$TOOLS/update-box-overlay"
     box 'sudo install -m 755 /tmp/update-box-overlay /usr/local/lib/totalreplay/update-box-overlay && rm /tmp/update-box-overlay'
@@ -627,6 +654,7 @@ kiosk_start() {
 
 totalreplay() {
     box true || die "can't reach $host"
+    debian_only
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
     if [ -n "$rollback_overlay" ]; then totalreplay_rollback; return; fi
     new=${TOTALREPLAY_HDV:-$PROJECT/assets/total-replay.hdv}
@@ -757,6 +785,7 @@ reboot_box() {
 kernel() {
     box true || die "can't reach $host"
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
+    debian_only
     if [ -n "$rollback_overlay" ]; then
         upload_kernel_tool
         box "sudo $K has-prev" ||
@@ -844,6 +873,133 @@ kernel() {
     echo "$host is back on kernel $kver with the new mach_kernel. Undo with: tools/update-box kernel --rollback"
 }
 
+# The Buildroot system (buildroot/README.md, Updates): the stick has two
+# system partitions, A and B, and the box runs one of them, read-only. An
+# update writes out/buildroot's system image into the other, checks it, puts
+# the mach_kernel made with it and boot flags naming that partition in place
+# with the kernel's pair swap (tools/update-box-kernel: the running system's
+# pair is kept as .prev), and reboots. Everything the box writes is on the data
+# partition, so both systems find the saves and the Wi-Fi network. A record
+# there (system-a, system-b) says which partition holds a complete system: it
+# is deleted before a partition is written and made again once it reads back
+# right, so a rollback never boots a half-written system.
+SYSREC=/var/lib/applereplay
+SYSTMP=/dev/shm/update-box-system
+system_partuuid() { sed -n 's/.*root=PARTUUID=\([^ <]*\).*/\1/p'; }
+system_what() { echo "image made $(echo "$1" | val IMAGE_MADE), built $(echo "$1" | val APPLEREPLAY_BUILT) from tree $(echo "$1" | val APPLEREPLAY_TREE), commit $(echo "$1" | val APPLEREPLAY_COMMIT)"; }
+system_upload_tool() {
+    box "rm -rf $SYSTMP && mkdir $SYSTMP" && box "cat > $SYSTMP/update-box-kernel" < "$TOOLS/update-box-kernel" ||
+        die "couldn't copy tools/update-box-kernel to $host"
+}
+# system_reboot PARTUUID SYSTEM WHAT: reboot onto that partition and check.
+system_reboot() {
+    reboot_box || die "$host didn't come back within ${UPDATE_BOX_REBOOT_WAIT:-300} s. Put its stick in this computer and run tools/boot-recover, which boots the system it ran before (the saves, on the data partition, are kept)."
+    now=$(box cat /proc/cmdline | system_partuuid)
+    [ "$now" = "$1" ] || die "$host came back on partition $now, not system $2's ($1)"
+    case $(box findmnt -no OPTIONS /) in ro,* | ro) ;; *) die "$host's system partition isn't read-only" ;; esac
+    wait_running 180 "$host rebooted on system $2"
+    echo "$host runs system $2 now ($3)."
+}
+system() {
+    SYS=${UPDATE_BOX_SYSTEM:-applereplay}
+    BR=$OUT/buildroot
+    box true || die "can't reach $host"
+    rel=$(box cat /etc/applereplay-release 2>/dev/null) || die "$host has no /etc/applereplay-release"
+    is_buildroot "$rel" || die "$host runs the Debian image; system is for the Buildroot one (Debian's: packages, overlay, kernel)"
+    [ -f "$BR/com.apple.Boot.plist" ] && [ -f "$BR/com.apple.Boot-b.plist" ] ||
+        die "no out/buildroot/com.apple.Boot.plist and com.apple.Boot-b.plist: run buildroot/mkimage.sh"
+    A=$(system_partuuid < "$BR/com.apple.Boot.plist")
+    B=$(system_partuuid < "$BR/com.apple.Boot-b.plist")
+    run=$(box cat /proc/cmdline | system_partuuid)
+    case $run in
+    "$A") slot=a other=b to=$B plist=$BR/com.apple.Boot-b.plist ;;
+    "$B") slot=b other=a to=$A plist=$BR/com.apple.Boot.plist ;;
+    *) die "$host runs from partition ${run:-?}, which is neither system A nor B: a stick from before the two system partitions; write a new one once (buildroot/README.md)" ;;
+    esac
+    box "test -b /dev/disk/by-partuuid/$to" || die "$host has no partition $to (system $other)"
+    case $(box findmnt -no SOURCE,FSTYPE /var) in
+    *" ext4") ;;
+    *) die "$host's /var isn't the data partition" ;;
+    esac
+    echo "box: runs system $slot: $(system_what "$rel")"
+    if box "test -f $SYSREC/system-$other"; then
+        echo "     system $other holds: $(box cat $SYSREC/system-$other)"
+    else
+        echo "     system $other holds no complete system"
+    fi
+    [ -z "$rollback_overlay" ] || { system_rollback; return; }
+
+    for f in "$SYS-system.ext4.gz" "$SYS-system.sha256" "$SYS-system.release" mach_kernel; do
+        [ -f "$BR/$f" ] || die "no out/buildroot/$f: run buildroot/mkimage.sh"
+    done
+    sum=$(sed -n 's/^system //p' "$BR/$SYS-system.sha256")
+    sha=${sum% *} size=${sum#* }
+    mk=$(sed -n 's/^mach_kernel //p' "$BR/$SYS-system.sha256")
+    [ ${#sha} = 64 ] && [ ${#mk} = 64 ] && [ "$size" -gt 0 ] 2>/dev/null ||
+        die "out/buildroot/$SYS-system.sha256 isn't what buildroot/mkimage.sh writes"
+    [ "$(sha256sum < "$BR/mach_kernel" | cut -d' ' -f1)" = "$mk" ] ||
+        die "out/buildroot/mach_kernel isn't the one made with $SYS-system.ext4.gz: run buildroot/mkimage.sh again"
+    new=$(cat "$BR/$SYS-system.release")
+    echo "out: $(system_what "$new")"
+    if [ "$(echo "$new" | val IMAGE_MADE)" = "$(echo "$rel" | val IMAGE_MADE)" ]; then
+        echo "system: up to date"
+        return 0
+    fi
+    [ -z "$check_only" ] || { echo "  -> tools/update-box system (writes system $other, reboots the box)"; return 0; }
+
+    dev=/dev/disk/by-partuuid/$to
+    psize=$(box "sudo blockdev --getsize64 $dev") || die "can't read the size of $host's system $other"
+    [ "$psize" -ge "$size" ] || die "system $other's partition ($psize bytes) is smaller than the system ($size)"
+    box "! grep -q \"^\$(readlink -f $dev) \" /proc/mounts" || die "system $other's partition is mounted on $host"
+    mk_pl=$(sha256sum < "$plist" | cut -d' ' -f1)
+    # The running system is complete: it booted.
+    box "sudo sh -c 'mkdir -p $SYSREC && echo \"$(system_what "$rel")\" > $SYSREC/system-$slot && rm -f $SYSREC/system-$other && sync'" ||
+        die "couldn't write $SYSREC on $host"
+    echo "Writing system $other on $host ($(du -hL --apparent-size "$BR/$SYS-system.ext4.gz" | cut -f1) compressed)..."
+    start=$(date +%s)
+    # A pipeline's status is its last command's: gzip's is checked on its own,
+    # and so is how much dd wrote.
+    wrote=$(box "sudo sh -c '{ gzip -dc; echo \$? > $SYSREC/gzip-status; } | dd of=$dev bs=1M 2>&1 >/dev/null | sed -n \"s/ bytes.*//p\"; sync'" < "$BR/$SYS-system.ext4.gz") || wrote=
+    gz=$(box "sudo sh -c 'cat $SYSREC/gzip-status; rm -f $SYSREC/gzip-status'") || gz=
+    [ "$gz" = 0 ] && [ "$wrote" = "$size" ] ||
+        die "writing system $other failed (gzip ${gz:-?}, $wrote of $size bytes); $host still boots system $slot, as it was (run this again)"
+    # Read back from the stick, not from memory.
+    got=$(box "sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches; head -c $size $dev | sha256sum'" | cut -d' ' -f1)
+    [ "$got" = "$sha" ] ||
+        die "system $other doesn't read back as written; $host still boots system $slot, as it was. If it happens again, the stick is failing."
+    echo "  written and read back right in $(($(date +%s) - start)) s"
+    box "sudo sh -c 'echo \"$(system_what "$new")\" > $SYSREC/system-$other && sync'" ||
+        die "couldn't record system $other on $host; it still boots system $slot"
+    system_upload_tool
+    box "mkdir $SYSTMP/new && cat > $SYSTMP/new/mach_kernel" < "$BR/mach_kernel" &&
+        box "cat > $SYSTMP/new/com.apple.Boot.plist" < "$plist" || die "couldn't copy the boot files to $host"
+    rc=0
+    box "sudo sh $SYSTMP/update-box-kernel install $SYSTMP/new $mk $mk_pl" || rc=$?
+    box "rm -rf $SYSTMP" || true
+    case $rc in
+    0) ;;
+    1) die "the boot files didn't go in; $host keeps booting system $slot (not rebooted)" ;;
+    *) die "the boot files didn't go in, and $BOOTP may be left half updated; $host was not rebooted. Run tools/update-box system --rollback before anything else" ;;
+    esac
+    echo "System $other's mach_kernel and boot flags in place (system $slot's kept as .prev); rebooting $host..."
+    system_reboot "$to" "$other" "$(system_what "$new")"
+    echo "Undo with: tools/update-box system --rollback"
+}
+system_rollback() {
+    box "test -f $SYSREC/system-$other" ||
+        die "system $other holds no complete system (none written there yet, or its last update didn't finish): nothing to roll back to"
+    system_upload_tool
+    box "sudo sh $SYSTMP/update-box-kernel has-prev" ||
+        die "$host's boot partition has no mach_kernel.prev and com.apple.Boot.plist.prev: nothing to roll back to"
+    prev=$(box "sudo sh -c 'm=; mountpoint -q $BOOTP || { mount $BOOTP && m=1; }; cat $BOOTP/com.apple.Boot.plist.prev; [ -z \"\$m\" ] || umount $BOOTP'" | system_partuuid)
+    [ "$prev" = "$to" ] || die "the .prev boot flags name partition ${prev:-?}, not system $other's ($to)"
+    box "sudo sh $SYSTMP/update-box-kernel rollback" ||
+        die "the rollback didn't finish, and $host was not rebooted; the .prev files are still on $BOOTP, so run this again once the cause is fixed"
+    box "rm -rf $SYSTMP" || true
+    echo "System $other's mach_kernel and boot flags back; rebooting $host..."
+    system_reboot "$to" "$other" "$(box cat $SYSREC/system-$other)"
+}
+
 # Wi-Fi (overlay/usr/local/sbin/applereplay-wifi does the box's side): a
 # network set here is kept hashed on the box; a wifi.txt on the boot partition
 # wins over it, so a box can be moved to another network without SSH.
@@ -897,6 +1053,7 @@ case $cmd in
 status) status ;;
 wifi) wifi ;;
 kernel) kernel ;;
+system) system ;;
 linapple) linapple ;;
 rollback) rollback ;;
 packages) packages ;;
