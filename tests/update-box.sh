@@ -770,3 +770,35 @@ kernel_behind_checks() {
         { echo "silent when the kernel's version can't be read:"; cat "$SWT/owed.txt"; return 1; }
 }
 check "update-box packages says when the running kernel is older than its headers (its missing fixes aren't listed then)" kernel_behind_checks
+# The Buildroot system: packages --check sends that system's own list to the
+# vulnerability check; without --check it refuses, since it is updated whole.
+buildroot_packages() {
+    d=$SWT/br
+    rm -rf "$d" && mkdir -p "$d" || return 1
+    echo '{}' | gzip > "$d/list"
+    cat > "$d/ssh" <<EOF
+#!/bin/sh
+shift
+case "\$*" in
+*applereplay-release*) echo APPLEREPLAY_SYSTEM=buildroot-2026.11 ;;
+*show-info*) cat "$d/list" ;;
+*) echo "\$*" >> "$d/other" ;;
+esac
+EOF
+    cat > "$d/vuln" <<'EOF'
+#!/bin/sh
+[ "$1" = --image ] && gzip -t "$2/show-info.json.gz" && grep -q buildroot-2026.11 "$2/applereplay-release" || exit 2
+echo CHECKED
+exit "${VULN_STATUS:-0}"
+EOF
+    chmod +x "$d/ssh" "$d/vuln"
+    ub() { UPDATE_BOX_SSH=$d/ssh UPDATE_BOX_OUT=$d/out UPDATE_BOX_VULN=$d/vuln "$PROJECT/tools/update-box" packages "$@" > "$d/log" 2>&1; }
+    ub --check && grep -q CHECKED "$d/log" && grep -q 'nothing to act on' "$d/log" || { cat "$d/log"; return 1; }
+    ! (export VULN_STATUS=1; ub --check) && grep -q 'update-box system' "$d/log" || { echo "a finding passed:"; cat "$d/log"; return 1; }
+    ! (export VULN_STATUS=2; ub --check) && grep -q 'itself failed' "$d/log" || { echo "a failed check passed:"; cat "$d/log"; return 1; }
+    ! ub && grep -q 'updated as a whole' "$d/log" || { echo "tried to upgrade packages:"; cat "$d/log"; return 1; }
+    : > "$d/list"
+    ! ub --check && grep -q "has no package list" "$d/log" || { echo "an empty list passed:"; cat "$d/log"; return 1; }
+    [ ! -e "$d/other" ] || { echo "ran something else on the box:"; cat "$d/other"; return 1; }
+}
+check "update-box packages on the Buildroot system: --check checks that system's own list, and nothing is upgraded piecemeal" buildroot_packages

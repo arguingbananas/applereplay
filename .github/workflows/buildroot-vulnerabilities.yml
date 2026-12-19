@@ -4,7 +4,8 @@
 # records (about 700 MB), kernel.org's release list and Buildroot's tags. See
 # the script for what counts. When there is something to act on it opens an
 # issue, or updates the open one, and the run fails; when there is nothing
-# left it closes the issue.
+# left it closes the issue. On a pull request that touches buildroot/ it only
+# reports, and fails if there is something to act on; it isn't a required check.
 name: Buildroot vulnerability check
 
 on:
@@ -17,12 +18,17 @@ on:
       - buildroot/**
       - .github/workflows/buildroot-vulnerabilities.yml
 
+  pull_request:
+    paths:
+      - buildroot/**
+      - .github/workflows/buildroot-vulnerabilities.yml
+
 permissions:
   contents: read
   issues: write
 
 concurrency:
-  group: buildroot-vulnerability-check
+  group: buildroot-vulnerability-check-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
 
 jobs:
@@ -58,6 +64,7 @@ jobs:
           [ "$status" -ne 2 ]
 
       - name: Open, update or close the issue
+        if: github.event_name != 'pull_request'
         run: |
           number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
               --search "in:title \"$TITLE\"" --json number,title \
