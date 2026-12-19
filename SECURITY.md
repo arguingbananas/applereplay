@@ -10,10 +10,11 @@ built from. You'll get a first answer within 14 days: whether the problem is
 confirmed, and what happens next. This is a one-person hobby project, so a fix
 may take longer than that, but you'll hear how it is going.
 
-What belongs here: the build scripts, the files in `overlay/`, the services,
-the firewall rules and any linapple patches in `patches/`. Problems in
-linapple itself, Total Replay, atv-linux-loader or Debian are best reported to
-those projects; if you aren't sure, report it here.
+What belongs here: the build scripts, the files in `overlay/` and
+`buildroot/`, the services, the firewall rules and any linapple patches in
+`patches/`. Problems in linapple itself, Total Replay, atv-linux-loader, Debian
+or Buildroot are best reported to those projects; if you aren't sure, report it
+here.
 
 ## Supported versions
 
@@ -26,6 +27,8 @@ A fix in this project's own files comes as a commit on `main` and, when it
 matters, a new release. Debian's security fixes need no release: a running box
 gets them with `tools/update-box packages` (the kernel's with a rebuild and
 `tools/update-box kernel`), and a new build gets them from Debian directly.
+The experimental Buildroot system gets fixes only on `main`, as new pins
+(see the end of this page).
 
 ## What the box is, and isn't
 
@@ -83,3 +86,29 @@ a hostile network or for people you don't trust near the box.
   the known vulnerabilities in your built image that Debian has already fixed.
 - **The emulator** runs as the unprivileged user `apple`, and is built without
   its FTP client, so it opens no network connections.
+
+## The Buildroot system
+
+The experimental system in `buildroot/` (its [README](buildroot/README.md)) is
+built from source instead of from Debian's packages. What is said above about
+SSH, the firewall, Wi-Fi, physical access and not sharing an image holds for it
+too, since it uses the same settings. What differs:
+
+- **The system is read-only** while it runs. What the box writes is on a
+  separate partition: the saves, the Wi-Fi network, the logs. Reading or
+  replacing the stick is still full access.
+- **There is less in it:** no package manager, no compiler, no logins on any
+  console, no IPv6 in the kernel, no driver for the Apple TV's internal disk.
+- **X runs as root,** where Debian's kiosk starts it as `apple`. The emulator
+  and the session around it still run as `apple`, and can't gain privileges
+  there, not even with sudo.
+- **No distribution patches it.** Fixes come as newer versions of Buildroot
+  and the kernel, which this repository has to move to. `buildroot/vuln-check`
+  compares the versions it builds with the published vulnerabilities every
+  week, and `tools/update-box packages --check` does that for what a running
+  box has. What was looked at and judged not to matter is in
+  `buildroot/cve-ignore`, with the reason.
+- **Updates replace the whole system:** rebuild, then `tools/update-box system`,
+  which writes it to a second system partition, checks it, and can go back.
+- **Every source is pinned** by version and SHA-256 or by commit, and the build
+  stops on a download that differs.
