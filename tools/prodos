@@ -144,6 +144,10 @@ def carry(old, box, new):
             else:
                 lines.append(f"kept {name}: nothing in it to carry (only CHEAT is, and the box didn't change it or the new release has it)")
             continue
+        if path in new.files and new.read(path) == box.read(path):
+            # A box's own saved disk put back has the save on it already.
+            lines.append(f"kept {name}: the new disk has the same one")
+            continue
         if path not in new.files:
             lines.append(f"not carried {name}: the new release has no such file")
             ok = False
