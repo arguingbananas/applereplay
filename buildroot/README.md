@@ -295,6 +295,19 @@ on (57.8 GB, "USB DISK 3.0"), and a Kingston DataTraveler 3.0 (31 GB).
   (the splash waits for the address; Debian's cable-less boot took about 82 s
   from power-on). The cable back in: Ethernet's address 6 s later, its route
   first again.
+- **Kernel 6.18.70 and the pinned X.Org packages** (2026-12-20, the same stick,
+  updated in place from B to A in 3 min 46 s). Judged at the TV: picture,
+  sound, pad, remote and Caps Lock all fine, and most of a game of Karateka
+  without a stutter. `TEST_BOX=1 tests/run box` passed; `sudo fps -s 60` in
+  attract mode: median 60, lowest 34 (two dips of 2 to 3 seconds, cause not
+  looked into), 66% idle. The kernel's two hardening options are on
+  (`randomize_va_space` 2, `legacy_tiocsti` 0). The splash's bar, filmed for
+  the first time: it starts 0.7 s after the splash, fills evenly in about
+  13 s and is full as the address appears, 3 s before the splash ends.
+  boot.efi's logo to Total Replay's menu took 37.7 s, against 34.4 s filmed
+  the day before: the journal was ready 2.3 s later (why isn't known) and
+  DHCP took 0.8 s longer; the kernel's own part was the same
+  (`systemd-analyze` 22.7 s; the four boots before it 19.4 to 21.1 s).
 
 The same checks as for the Debian image run against a box on this system:
 `TEST_BOX=1 tests/run box`. `tests/run keys` skips its part on the box, which has no
