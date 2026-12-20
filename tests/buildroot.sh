@@ -53,6 +53,13 @@ check "the package list in the image is this build's, and the one recorded in bu
     cmp usr/share/applereplay/packages "$2/packages" && zcat usr/share/applereplay/show-info.json.gz | cmp - "$2/show-info.json" &&
     { diff "$1/buildroot/packages" "$2/packages" || { echo "run buildroot/vuln-check --record"; exit 1; }; }' sh "$PROJECT" "$B"
 
+check "the versions pinned ahead of Buildroot's are the ones built (buildroot/pins.mk)" sh -c '
+    pins=$(sed -n "s/^override \(.*\)_VERSION = /\1 /p" "$1/buildroot/pins.mk" | tr A-Z a-z)
+    built=$(tr "A-Z-" "a-z_" < "$2/packages")
+    [ -z "$pins" ] || echo "$pins" | while read -r p; do
+        echo "$built" | grep -qxF "$p" || { echo "not built: $p"; exit 1; }
+    done' sh "$PROJECT" "$B"
+
 if [ -f "$B/kernel-sources.txt" ]; then
     check "the files the kernel compiles are those recorded in buildroot/kernel-sources.txt" sh -c '
         cmp "$1/buildroot/kernel-sources.txt" "$2/kernel-sources.txt" || { echo "run buildroot/vuln-check --record"; exit 1; }' sh "$PROJECT" "$B"

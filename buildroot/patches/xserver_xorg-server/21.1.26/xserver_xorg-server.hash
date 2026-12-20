@@ -1,0 +1,5 @@
+# From https://lists.x.org/archives/xorg-announce/2026-November/003760.html
+sha256  c8609f9cdafde14de7ec7cb406dac9507add1d536df8d3c3e3d3d9c1cd864066  xorg-server-21.1.26.tar.xz
+sha512  dbf13bcfc3f6bcc0d2ad201d993003d0f4e583f1eae8e39f9a4c13418ac1ce459ba3f1f79a060b98f6731839048e1962b2f03e6aaf1b03b3fa83bdfc01eddd86  xorg-server-21.1.26.tar.xz
+# Locally calculated
+sha256  c9f90a6669109aad6c9a7c3b46cc2c574221a73b792afa419336816b49da5c11  COPYING

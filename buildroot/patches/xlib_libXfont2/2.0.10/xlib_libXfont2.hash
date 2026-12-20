@@ -1,0 +1,5 @@
+# From https://lists.x.org/archives/xorg-announce/2026-November/003767.html
+sha256  cef1f4ad9cd69f439bb1ac484bdc8f9d7f8e70215b92d8ca86b96e31513e5f9c  libXfont2-2.0.10.tar.xz
+sha512  46ee0d4859cafd691b69936ad416d83e3867ea93aee05419fec15cbdabab42f3c9eccef12eb150cfcd8ced78a65f3dcd81532fae755d16e8b43ea82266f8a058  libXfont2-2.0.10.tar.xz
+# Locally calculated
+sha256  f9f1eee9a051133b1b0f1c71085ef5df09dd52e0d9c5dea6054ade99459d764d  COPYING
