@@ -3,7 +3,8 @@
 # builds, a newer Buildroot point release, a package CVE nothing explains),
 # what only for information (kernel CVEs no 6.18 release fixes), and what it
 # leaves out (host tools, Buildroot's own patched list, buildroot/cve-ignore,
-# kernel files not built, fixes the kernel already has). Also that the real
+# kernel files not built, fixes the kernel already has); and, for CVEs the NVD
+# hasn't analysed, what their reporters' versions or Debian's tracker say. Also that the real
 # buildroot/cve-ignore and kernel-sources.txt can be read.
 V=$PROJECT/buildroot/vuln-check
 T=$SCRATCH/buildroot-vuln
@@ -22,6 +23,9 @@ cat > sbom.json <<'EOF'
  {"id": "CVE-2026-1003", "description": "patched by Buildroot", "analysis": {"state": "resolved_with_pedigree"}, "affects": [{"ref": "foo"}]},
  {"id": "CVE-2026-1004", "description": "explained in the ignore file", "analysis": {"state": "exploitable"}, "affects": [{"ref": "foo"}]}]}
 EOF
+# The NVD mirror without anything of interest, for the checks that aren't about it.
+mkdir -p nvd/CVE-2026/CVE-2026-10xx
+echo '{}' > debian.json
 printf 'CVE-2026-1004 foo the code isn'"'"'t built\nCVE-2026-9999 foo a line nothing matches any more\n' > ignore
 printf 'drivers/net/wireless/broadcom/b43/main.c\ninclude/linux/sched.h\nkernel/fork.c\n' > sources
 
@@ -69,7 +73,7 @@ echo '{"releases": [{"moniker": "longterm", "version": "6.18.10", "iseol": false
 printf '2026.11\n2026.11.1\n2026.08.3\n' > tags-new
 printf '2026.11\n2026.08.3\n' > tags-same
 
-vc() { "$V" --sbom sbom.json --kernel-vulns kv --ignore ignore --kernel-sources sources "$@"; }
+vc() { "$V" --sbom sbom.json --nvd nvd --debian debian.json --kernel-vulns kv --ignore ignore --kernel-sources sources "$@"; }
 vc --kernel-releases releases-new.json --buildroot-tags tags-new > report-new.md
 echo $? > status-new
 check "with a newer kernel and Buildroot out, it says to act (exit 1)" sh -c '[ "$(cat status-new)" = 1 ]'
@@ -87,21 +91,21 @@ check "host tools, Buildroot's patched list and buildroot/cve-ignore are left ou
 check "an ignore line that matches nothing is pointed out" grep -q "CVE-2026-9999 foo" report-new.md
 
 printf '{"components": [{"bom-ref": "linux", "name": "linux", "version": "6.18.10"}]}\n' > sbom-clean.json
-"$V" --sbom sbom-clean.json --kernel-vulns kv --ignore ignore --kernel-sources sources \
+"$V" --sbom sbom-clean.json --nvd nvd --debian debian.json --kernel-vulns kv --ignore ignore --kernel-sources sources \
     --kernel-releases releases-same.json --buildroot-tags tags-same > report-same.md
 echo $? > status-same
 check "nothing newer and no package CVE: nothing to act on (exit 0)" sh -c '
     [ "$(cat status-same)" = 0 ] && grep -qx "Nothing." report-same.md'
 echo '{"releases": [{"moniker": "longterm", "version": "6.18.10", "iseol": true}]}' > releases-eol.json
 check "a 6.18 series past its end is something to act on" sh -c '
-    "$1" --sbom sbom-clean.json --kernel-vulns kv --ignore ignore --kernel-sources sources \
+    "$1" --sbom sbom-clean.json --nvd nvd --debian debian.json --kernel-vulns kv --ignore ignore --kernel-sources sources \
         --kernel-releases releases-eol.json --buildroot-tags tags-same > report-eol.md
     [ $? = 1 ] && grep -q "no longer maintained" report-eol.md' sh "$V"
 
 echo 'CVE-2026-1 foo' > ignore-bad
 check "a malformed ignore line stops the check (exit 2), not a quiet pass" sh -c '
     vc_status=0
-    "$1" --sbom sbom.json --kernel-vulns kv --ignore ignore-bad --kernel-sources sources \
+    "$1" --sbom sbom.json --nvd nvd --debian debian.json --kernel-vulns kv --ignore ignore-bad --kernel-sources sources \
         --kernel-releases releases-new.json --buildroot-tags tags-new > /dev/null 2>&1 || vc_status=$?
     [ "$vc_status" = 2 ]' sh "$V"
 
@@ -152,3 +156,79 @@ if os.path.exists(sys.argv[2]):
     out = subprocess.run([sys.executable, sys.argv[2]], input=info, stdout=subprocess.PIPE, check=True).stdout
     assert [c["version"] for c in json.loads(out)["components"] if c["name"] == "foo"] == ["1.0"]
 ' "$V" "$G"
+
+# CVEs the NVD hasn't analysed, by what their reporters wrote.
+mkdir -p un/CVE-2026/CVE-2026-30xx
+# un NUMBER STATUS PRODUCT VERSIONS [MORE]: such a record. VERSIONS are entries
+# of its version list; MORE goes before the product (a vendor, a repository).
+un() {
+    cat > "un/CVE-2026/CVE-2026-30xx/CVE-2026-$1.json" <<EOF
+{"id": "CVE-2026-$1", "vulnStatus": "$2", "descriptions": [{"lang": "en", "value": "about $1"}],
+ "affected": [{"source": "x", "affectedData": [{$5 "product": "$3", "versions": [$4]}]}],
+ "metrics": {"cvssMetricV31": [{"cvssData": {"baseSeverity": "HIGH"}}]}}
+EOF
+}
+to() { echo "{\"version\": \"0\", \"$1\": \"$2\", \"versionType\": \"custom\", \"status\": \"affected\"}"; }
+un 3001 "Awaiting Analysis" libexpat "$(to lessThanOrEqual 2.11.0)"    # as CVE-2026-137992, missed until 2026-12-20
+un 3002 Deferred libXi "$(to lessThan 1.8.4)"
+un 3003 Deferred libXi "$(to lessThan 1.8.2)"
+un 3004 Deferred util-linux '{"version": ">= 2.39, < 2.41.6", "status": "affected"}, {"version": ">= 2.42, < 2.42.2", "status": "affected"}'
+un 3005 Deferred util-linux '{"version": ">= 2.39, < 2.41.5", "status": "affected"}, {"version": ">= 2.42, < 2.42.2", "status": "affected"}'
+un 3006 Deferred systemd "$(to lessThan "262, 261.2, 260.4")"
+un 3007 Rejected libexpat "$(to lessThanOrEqual 2.11.0)"
+un 3008 Deferred somethingelse "$(to lessThanOrEqual 99)"
+un 3009 Deferred libexpat "$(to lessThanOrEqual 2.11.0)"               # patched by Buildroot
+un 3010 Deferred libexpat "$(to lessThanOrEqual 2.11.0)"               # in the ignore file
+un 3011 Deferred xwayland "$(to lessThan 24.1.15)" '"repo": "https://gitlab.freedesktop.org/xorg/xserver",'
+un 3012 Deferred glibc "$(to lessThan 2.45)"
+un 3013 Deferred glibc "$(to lessThan 2.44)"
+un 3014 Deferred glibc "$(to lessThanOrEqual 2.44)"                     # 2.44-92-g... is still 2.44
+# No versions a program can read: Debian's tracker decides.
+for n in 3021 3022 3023 3024 3025; do
+    un "$n" Deferred "Red Hat Enterprise Linux 10" "" '"vendor": "Red Hat", "packageName": "dbus",'
+done
+un 3026 Deferred expat '{"version": "2.5.0", "status": "affected"}'      # an old version, the one looked at
+# Analysed by the NVD: cve-check's business, whatever the reporter says.
+un 3030 Analyzed libexpat "$(to lessThanOrEqual 2.11.0)"
+sed -i 's/^{/{"configurations": [{"nodes": []}], /' un/CVE-2026/CVE-2026-30xx/CVE-2026-3030.json
+cat > debian-un.json <<'EOF'
+{"dbus": {"CVE-2026-3021": {"releases": {"sid": {"status": "open", "urgency": "not yet assigned"}}},
+ "CVE-2026-3022": {"releases": {"sid": {"status": "open", "urgency": "unimportant"}}},
+ "CVE-2026-3023": {"releases": {"sid": {"status": "resolved", "fixed_version": "1.16.4-1"}}},
+ "CVE-2026-3024": {"releases": {"sid": {"status": "resolved", "fixed_version": "1:1.16.2-3"}}}},
+ "expat": {"CVE-2026-3026": {"releases": {"sid": {"status": "open", "urgency": "low"}}}}}
+EOF
+cat > sbom-un.json <<'EOF'
+{"components": [
+ {"bom-ref": "linux", "name": "linux", "version": "6.18.10"},
+ {"bom-ref": "expat", "name": "expat", "version": "2.11.0", "cpe": "cpe:2.3:a:libexpat_project:libexpat:2.11.0:-:*:*:*:*:*:*"},
+ {"bom-ref": "host-expat", "name": "expat", "version": "2.0.0", "scope": "excluded"},
+ {"bom-ref": "glibc", "name": "glibc", "version": "2.44-92-gc7f65355ebd788c705ef6dddd6030bab679f7791", "cpe": "cpe:2.3:a:gnu:glibc:2.44:-:*:*:*:*:*:*"},
+ {"bom-ref": "xlib_libXi", "name": "xlib_libXi", "version": "1.8.2"},
+ {"bom-ref": "util-linux", "name": "util-linux", "version": "2.41.5"},
+ {"bom-ref": "systemd", "name": "systemd", "version": "262.2"},
+ {"bom-ref": "xserver_xorg-server", "name": "xserver_xorg-server", "version": "21.1.24"},
+ {"bom-ref": "dbus", "name": "dbus", "version": "1.16.2"}],
+ "vulnerabilities": [{"id": "CVE-2026-3009", "analysis": {"state": "resolved_with_pedigree"}, "affects": [{"ref": "expat"}]}]}
+EOF
+echo 'CVE-2026-3010 expat the code isn'"'"'t built' > ignore-un
+"$V" --sbom sbom-un.json --nvd un --debian debian-un.json --kernel-vulns kv --ignore ignore-un --kernel-sources sources \
+    --kernel-releases releases-same.json --buildroot-tags tags-same > report-un.md
+echo $? > status-un
+reported() { grep -oE '^- \*\*CVE-2026-30[0-9]+\*\* in [^ ]+' report-un.md | sed 's/^- \*\*//; s/\*\* in / /' | sort; }
+reported > reported-un
+check "not analysed by the NVD: the reporter's versions count (exit 1), with the fixed version" sh -c '
+    [ "$(cat status-un)" = 1 ] && grep -q "CVE-2026-3001\*\* in expat 2.11.0 (high; no fixed version given)" report-un.md &&
+    grep -q "CVE-2026-3002\*\* in xlib_libXi 1.8.2 (high; fixed in 1.8.4)" report-un.md &&
+    grep -q "CVE-2026-3004\*\* in util-linux 2.41.5 (high; fixed in 2.41.6)" report-un.md && grep -q "CVE-2026-3012" report-un.md'
+check "no readable versions: Debian's tracker decides, open or fixed in a newer version" sh -c '
+    grep -q "CVE-2026-3021\*\* in dbus 1.16.2 (high; open in Debian)" report-un.md &&
+    grep -q "CVE-2026-3023\*\* .*fixed in Debian.s 1.16.4-1" report-un.md &&
+    grep -q "CVE-2026-3025\*\* .*not in Debian.s tracker" report-un.md && grep -q "CVE-2026-3026" report-un.md'
+printf 'CVE-2026-%s\n' "3001 expat" "3002 xlib_libXi" "3004 util-linux" "3012 glibc" "3014 glibc" "3021 dbus" "3023 dbus" "3025 dbus" "3026 expat" > expect-un
+check "and nothing else: fixed, rejected, analysed, patched, explained, another product" diff expect-un reported-un
+mkdir -p empty
+check "an empty NVD mirror stops the check (exit 2), not a quiet pass" sh -c '
+    st=0; "$1" --sbom sbom-un.json --nvd empty --debian debian-un.json --kernel-vulns kv --ignore ignore-un --kernel-sources sources \
+        --kernel-releases releases-same.json --buildroot-tags tags-same > /dev/null 2>&1 || st=$?
+    [ "$st" = 2 ]' sh "$V"
