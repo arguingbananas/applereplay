@@ -37,8 +37,8 @@ libxkbcommon 1.9.2
 libzip 1.11.4
 libzlib 1.4
 linapple 43570243b29f5468499996ae832760c973a779d2
-linux 6.18.69
-linux-headers 6.18.69
+linux 6.18.70
+linux-headers 6.18.70
 mcookie -
 ncurses 6.6-20251231
 nftables 1.1.7
