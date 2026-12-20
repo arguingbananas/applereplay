@@ -32,6 +32,23 @@ box() {
         -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$BOX_HOST" "$@"
 }
 
+# box_fwlocal LISTING: what tests/box.sh's firewall lines report ("SOURCE
+# ANY": SSH and mDNS rules limited to local addresses, and open to any) for a
+# saved `nft list ruleset`, so the parsing is tested on each image's own nft
+# output without a box.
+box_fwlocal() {
+    # shellcheck disable=SC2016
+    sh -c 'sudo() { cat "$0"; }; '"$(grep -E '^[[:space:]]*(fw=|echo "fwlocal )' "$PROJECT/tests/box.sh")" "$1" |
+        sed -n 's/^fwlocal //p'
+}
+# fw_listing_check ROOT NFT: load ROOT's /etc/nftables.conf with its own nft
+# (in a user and network namespace) and check box_fwlocal on the listing.
+fw_listing_check() {
+    unshare -rn --root="$1" sh -c "$2 -f /etc/nftables.conf && $2 list ruleset" > "$SCRATCH/nft-listing" || return 1
+    got=$(box_fwlocal "$SCRATCH/nft-listing")
+    [ "$got" = "2 0" ] || { echo "tests/box.sh reads '$got', not '2 0', from:"; cat "$SCRATCH/nft-listing"; return 1; }
+}
+
 skip() {
     echo "  skip  $*"
     exit 0

@@ -802,3 +802,93 @@ EOF
     [ ! -e "$d/other" ] || { echo "ran something else on the box:"; cat "$d/other"; return 1; }
 }
 check "update-box packages on the Buildroot system: --check checks that system's own list, and nothing is upgraded piecemeal" buildroot_packages
+
+# update-box system (the Buildroot system's A/B update) against a fake box: a
+# directory stands in for the data partition's records and one for the boot
+# partition, and the real tools/update-box-kernel swaps the pair there, with
+# the failing cp and mv above. The box runs system A; out/ has a newer system.
+SY=$SCRATCH/system-update
+sys_setup() {
+    rm -rf "${SY:?}" && mkdir -p "$SY/out/buildroot" "$SY/var" "$SY/boot" "$SY/tmp" "$SY/bin" || return 1
+    o=$SY/out/buildroot
+    head -c 65536 /dev/urandom > "$SY/system.ext4" && gzip -c "$SY/system.ext4" > "$o/applereplay-system.ext4.gz"
+    echo new-kernel > "$o/mach_kernel"
+    echo '<string>root=PARTUUID=aaaa ro</string>' > "$o/com.apple.Boot.plist"
+    echo '<string>root=PARTUUID=bbbb ro</string>' > "$o/com.apple.Boot-b.plist"
+    printf 'system %s 65536\nmach_kernel %s\n' "$(sha256sum < "$SY/system.ext4" | cut -d' ' -f1)" \
+        "$(sha256sum < "$o/mach_kernel" | cut -d' ' -f1)" > "$o/applereplay-system.sha256"
+    printf 'APPLEREPLAY_SYSTEM=buildroot-2026.11\nIMAGE_MADE=new\n' > "$o/applereplay-system.release"
+    printf 'APPLEREPLAY_SYSTEM=buildroot-2026.11\nIMAGE_MADE=old\n' > "$SY/release"
+    # Booted from A; an older update left B's record and a .prev pair naming B
+    # with that update's kernel.
+    echo old-kernel > "$SY/boot/mach_kernel"; cat "$o/com.apple.Boot.plist" > "$SY/boot/com.apple.Boot.plist"
+    echo older-kernel > "$SY/boot/mach_kernel.prev"; cat "$o/com.apple.Boot-b.plist" > "$SY/boot/com.apple.Boot.plist.prev"
+    echo "an older update" > "$SY/var/system-b"
+    echo aaaa > "$SY/running"
+    printf '#!/bin/sh\nexit 0\n' > "$SY/bin/mountpoint" && chmod +x "$SY/bin/mountpoint"
+    cat > "$SY/ssh" <<EOF
+#!/bin/sh
+shift
+S=$SY
+case "\$*" in
+*applereplay-release*) cat "\$S/release" ;;
+'cat /proc/cmdline') echo "root=PARTUUID=\$(cat "\$S/running") ro" ;;
+*boot_id*) cat "\$S/running" ;;
+*'systemctl reboot'*) sed -n 's/.*PARTUUID=\([^ <]*\).*/\1/p' "\$S/boot/com.apple.Boot.plist" > "\$S/running" ;;
+'test -b '*) ;;
+*'findmnt -no SOURCE,FSTYPE /var'*) echo "/dev/sda4 ext4" ;;
+*'findmnt -no OPTIONS /'*) echo ro,noatime ;;
+*pgrep*) ;;
+*blockdev*) echo 1073741824 ;;
+*'/proc/mounts'*) ;;
+*'dd of='*) gzip -dc > "\$S/written"; echo \$? > "\$S/var/gzip-status"; wc -c < "\$S/written" | tr -d ' ' ;;
+*drop_caches*) sha256sum < "\$S/written" ;;
+*) c=\$(echo "\$*" | sed -e "s#/var/lib/applereplay#\$S/var#g" -e "s#/dev/shm/update-box-system#\$S/tmp/u#g" \\
+        -e "s#/boot/atv#\$S/boot#g" -e 's/sudo //g')
+   case "\$c" in *'update-box-kernel install'*) [ -z "\${SYS_FAIL_MV:-}" ] || export FAIL_MV="\$SYS_FAIL_MV" ;; esac
+   PATH=$KS/bin:\$S/bin:\$PATH BOOT=\$S/boot MOUNT=0 sh -c "\$c" ;;
+esac
+EOF
+    chmod +x "$SY/ssh"
+}
+sys_run() {  # sys_run ARGS...: update-box system against the fake box
+    UPDATE_BOX_SSH=$SY/ssh UPDATE_BOX_OUT=$SY/out UPDATE_BOX_POLL=0.05 UPDATE_BOX_REBOOT_WAIT=5 \
+        "$U" system "$@" fake-box > "$SY/log" 2>&1
+}
+system_update_ok() {
+    sys_setup && sys_run && [ "$(cat "$SY/running")" = bbbb ] &&
+        [ "$(cat "$SY/boot/mach_kernel")" = new-kernel ] && [ "$(cat "$SY/boot/mach_kernel.prev")" = old-kernel ] &&
+        grep -q 'IMAGE_MADE\|image made new' "$SY/var/system-b" && cmp -s "$SY/written" "$SY/system.ext4" ||
+        { cat "$SY/log"; return 1; }
+    # And back to A.
+    sys_run --rollback && [ "$(cat "$SY/running")" = aaaa ] && [ "$(cat "$SY/boot/mach_kernel")" = old-kernel ] ||
+        { cat "$SY/log"; return 1; }
+}
+check "update-box system: writes system B, puts its boot files in place, records it, reboots onto it; --rollback goes back" system_update_ok
+system_install_fails_early() {
+    # The boot files fail before anything live changes: no record of B may be
+    # left, or a rollback would boot B with the older update's .prev kernel.
+    sys_setup && ! FAIL_CP=mach_kernel.new sys_run && grep -q "keeps booting system a" "$SY/log" ||
+        { cat "$SY/log"; return 1; }
+    [ ! -e "$SY/var/system-b" ] || { echo "system B recorded as complete though its boot files never went in:"; cat "$SY/log"; return 1; }
+    ! sys_run --rollback && grep -q 'holds no complete system' "$SY/log" &&
+        [ "$(cat "$SY/boot/mach_kernel")" = old-kernel ] && [ "$(cat "$SY/running")" = aaaa ] ||
+        { echo "the rollback went ahead:"; cat "$SY/log"; return 1; }
+}
+check "update-box system: boot files that fail to go in leave system B unrecorded, so --rollback can't boot it with an older kernel" system_install_fails_early
+system_install_half_done() {
+    # The flags' rename fails during the install, and its own undo with it
+    # (exit 2), but works afterwards: update-box puts system A's pair back
+    # itself. (SYS_FAIL_MV applies to the install only.)
+    sys_setup && ! SYS_FAIL_MV=com.apple.Boot.plist sys_run || { cat "$SY/log"; return 1; }
+    grep -q "system a's were put back" "$SY/log" && ! grep -q 'system --rollback' "$SY/log" &&
+        [ "$(cat "$SY/boot/mach_kernel")" = old-kernel ] && grep -q aaaa "$SY/boot/com.apple.Boot.plist" &&
+        [ ! -e "$SY/boot/update-box-kernel.swap" ] || { echo "system A's boot files not put back:"; cat "$SY/log"; ls "$SY/boot"; return 1; }
+    [ ! -e "$SY/var/system-b" ] || { echo "system B recorded:"; cat "$SY/log"; return 1; }
+    # Failing every time: don't reboot, boot-recover; never an impossible --rollback.
+    sys_setup && ! FAIL_MV=com.apple.Boot.plist sys_run || { cat "$SY/log"; return 1; }
+    grep -q "Don't reboot" "$SY/log" && grep -q 'boot-recover' "$SY/log" && ! grep -q 'system --rollback' "$SY/log" ||
+        { echo "wrong advice when the boot files are left half updated:"; cat "$SY/log"; return 1; }
+    [ ! -e "$SY/var/system-b" ] || { echo "system B recorded:"; cat "$SY/log"; return 1; }
+}
+check "update-box system: boot files left half updated are put back by update-box (or it says don't reboot, use boot-recover), never an impossible --rollback" system_install_half_done

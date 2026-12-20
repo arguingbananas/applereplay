@@ -17,7 +17,7 @@ box '
     echo "nouveau $(grep -c "^nouveau " /proc/modules)"
     echo "fb $(cat /proc/fb)"
     for s in applereplay-fb-wc applereplay-hdmi-audio ssh sshd nftables; do echo "svc $s $(systemctl is-active $s)"; done
-    fw=$(sudo nft list ruleset 2>/dev/null | sed -n "/chain input {/,/}/p")
+    fw=$(sudo nft list ruleset 2>/dev/null | sed -n "/chain input {/,/^[[:space:]]*}$/p")
     echo "firewall $(echo "$fw" | grep -c "hook input .*policy drop")"
     echo "fwlocal $(echo "$fw" | grep -cE "ip saddr @local_ipv4 (tcp dport 22|udp dport 5353) accept") $(echo "$fw" | grep -cE "^\s*(tcp dport 22|udp dport 5353) accept")"
     echo "failed $(systemctl --failed --no-legend | wc -l)"

@@ -934,8 +934,10 @@ kernel() {
 # pair is kept as .prev), and reboots. Everything the box writes is on the data
 # partition, so both systems find the saves and the Wi-Fi network. A record
 # there (system-a, system-b) says which partition holds a complete system: it
-# is deleted before a partition is written and made again once it reads back
-# right, so a rollback never boots a half-written system.
+# is deleted before a partition is written and made again only once the
+# partition reads back right and its boot files are in place as the .prev
+# pair's partner, so a rollback never boots a half-written system, or a new
+# system with an older update's mach_kernel.
 SYSREC=/var/lib/applereplay
 SYSTMP=/dev/shm/update-box-system
 system_partuuid() { sed -n 's/.*root=PARTUUID=\([^ <]*\).*/\1/p'; }
@@ -1021,18 +1023,30 @@ system() {
     [ "$got" = "$sha" ] ||
         die "system $other doesn't read back as written; $host still boots system $slot, as it was. If it happens again, the stick is failing."
     echo "  written and read back right in $(($(date +%s) - start)) s"
-    box "sudo sh -c 'echo \"$(system_what "$new")\" > $SYSREC/system-$other && sync'" ||
-        die "couldn't record system $other on $host; it still boots system $slot"
     system_upload_tool
     box "mkdir $SYSTMP/new && cat > $SYSTMP/new/mach_kernel" < "$BR/mach_kernel" &&
         box "cat > $SYSTMP/new/com.apple.Boot.plist" < "$plist" || die "couldn't copy the boot files to $host"
     rc=0
     box "sudo sh $SYSTMP/update-box-kernel install $SYSTMP/new $mk $mk_pl" || rc=$?
+    # Exit 2: the live pair may be half new, with system $slot's pair kept as
+    # .prev; put that back now (system --rollback can't: it only goes to
+    # system $other). Exit 1 left system $slot's pair live.
+    if [ $rc -ge 2 ]; then
+        box "sudo sh $SYSTMP/update-box-kernel rollback" ||
+            die "the boot files didn't go in, and putting system $slot's back failed too: $BOOTP may be left half updated. Don't reboot $host. Shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover, which puts system $slot's boot files back"
+    fi
+    # The record last: only now does a rollback have the right pair to go to.
+    [ $rc != 0 ] || box "sudo sh -c 'echo \"$(system_what "$new")\" > $SYSREC/system-$other && sync'" || {
+        box "sudo sh $SYSTMP/update-box-kernel rollback" ||
+            die "couldn't record system $other on $host, and putting system $slot's boot files back failed: don't reboot $host; shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover"
+        rc=3
+    }
     box "rm -rf $SYSTMP" || true
     case $rc in
     0) ;;
     1) die "the boot files didn't go in; $host keeps booting system $slot (not rebooted)" ;;
-    *) die "the boot files didn't go in, and $BOOTP may be left half updated; $host was not rebooted. Run tools/update-box system --rollback before anything else" ;;
+    2) die "the boot files didn't go in; system $slot's were put back, and $host keeps booting it (not rebooted)" ;;
+    *) die "couldn't record system $other on $host; system $slot's boot files were put back, and $host keeps booting it (not rebooted)" ;;
     esac
     echo "System $other's mach_kernel and boot flags in place (system $slot's kept as .prev); rebooting $host..."
     system_reboot "$to" "$other" "$(system_what "$new")"
