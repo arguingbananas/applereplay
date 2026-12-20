@@ -110,6 +110,17 @@ for name, p in sorted(json.load(sys.stdin).items()):
 grep -q '^linux ' "$OUT/packages" || die "no kernel in Buildroot's show-info"
 export APPLEREPLAY_PACKAGES=$OUT/packages APPLEREPLAY_SHOW_INFO=$OUT/show-info.json
 
+# Buildroot leaves an earlier version's files behind when a pin moves: the old
+# kernel's modules would go into the image, and its build directory would be
+# the one read below.
+kernel=$(sed -n 's/^linux //p' "$OUT/packages") busybox=$(sed -n 's/^busybox //p' "$OUT/packages")
+for d in "$OUT"/output/build/linux-[0-9]* "$OUT"/output/build/busybox-[0-9]* "$OUT"/output/target/usr/lib/modules/*; do
+    case ${d##*/} in
+    "linux-$kernel" | "busybox-$busybox" | "$kernel"-*) ;;
+    *) [ ! -d "$d" ] || { echo "Removing an earlier version's ${d#"$OUT"/}"; rm -rf "$d"; } ;;
+    esac
+done
+
 br
 "$HERE/check-config" "$HERE/board/appletv1/linux.config" "$OUT"/output/build/linux-[0-9]*/.config
 "$HERE/check-config" "$HERE/board/appletv1/busybox.fragment" "$OUT"/output/build/busybox-[0-9]*/.config

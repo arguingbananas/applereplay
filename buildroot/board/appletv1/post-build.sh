@@ -166,6 +166,7 @@ done
 
 # What this image is (build.sh writes the first part; see docs/NOTES.md).
 [ -f "${APPLEREPLAY_RELEASE:-}" ] || die "run it through buildroot/build.sh"
+[ "$(ls "$T/lib/modules" | wc -l)" = 1 ] || die "not one kernel's modules in lib/modules"
 {
     cat "$APPLEREPLAY_RELEASE"
     echo "KERNEL=$(ls "$T/lib/modules")"
