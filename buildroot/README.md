@@ -319,3 +319,8 @@ python3.
   python3 and ImageMagick aren't on the box. A second, larger system for the
   other partition could carry them.
 - linapple-sdl1, `linux-perf` and the other debugging tools.
+- A long-term Buildroot. 2026.11 gets fixes only until the next release; the
+  first release of each odd year is supported for three years. Move the pin to
+  2027.02 when it is out, and stay on that series.
+- The Apple TV's front light: nothing here controls it, and whether Linux can
+  hasn't been looked into. Optional.
