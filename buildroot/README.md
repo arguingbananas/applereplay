@@ -180,7 +180,9 @@ them in BPF. (It said 45 then: three were already fixed in 6.18.68, in records
 written in a way the check misread until 2026-12-19.)
 
 That "nothing" was wrong: until 2026-12-20 the check didn't read the reporters'
-own sections, and missed everything the NVD hadn't analysed.
+own sections, and missed everything the NVD hadn't analysed. With them
+read, and three X.Org packages moved ahead of Buildroot's versions (`pins.mk`),
+no package has anything to act on (2026-12-20).
 
 ## On GitHub
 
@@ -218,6 +220,7 @@ python3-flake8).
 | `board/appletv1/linux.config` | the kernel, every choice explained |
 | `board/appletv1/post-build.sh` | takes the shared files from `../overlay`, `../tools` and `../logo` |
 | `overlay/` | only what differs from the Debian image |
+| `pins.mk`, `patches/` | versions ahead of Buildroot's, for fixes it doesn't have yet, and their checksums; `build.sh` stops when a pin is no longer needed |
 | `package/` | linapple (at `../build.sh`'s pin), `hda-verb` and the Wi-Fi card's firmware |
 | `mkimage.sh` | adds the private parts and makes the stick's image (see Updates) and the system image `tools/update-box system` sends |
 | `qemu.sh` | boots the test image |

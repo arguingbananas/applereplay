@@ -32,7 +32,7 @@ die() { echo "buildroot/build.sh: $*" >&2; exit 1; }
 if [ "${1:-}" = lint ]; then
     [ -d "$OUT/src" ] || die "no Buildroot in out/buildroot/src yet (buildroot/build.sh config)"
     cd "$HERE"
-    find Config.in external.mk package patches configs -type f -exec \
+    find Config.in external.mk pins.mk package patches configs -type f -exec \
         python3 "$OUT/src/utils/check-package" -b {} +
     exit
 fi
@@ -60,6 +60,15 @@ if [ "$(git -C "$OUT/src" rev-parse HEAD 2>/dev/null)" != $BUILDROOT_REF ]; then
     [ "$(git -C "$OUT/src" rev-parse HEAD)" = $BUILDROOT_REF ] ||
         die "tag $BUILDROOT_TAG isn't the pinned commit $BUILDROOT_REF"
 fi
+
+# pins.mk is for versions newer than Buildroot's: once it has caught up, a pin
+# would only hold the package back.
+sed -n 's/^override \([A-Z0-9_]*\) = \(.*\)$/\1 \2/p' "$HERE/pins.mk" | while read -r var pin; do
+    own=$(find "$OUT/src/package" -name '*.mk' -exec sed -n "s/^$var = //p" {} +)
+    [ -n "$own" ] || die "pins.mk: Buildroot has no $var"
+    [ "$own" != "$pin" ] && [ "$(printf '%s\n' "$own" "$pin" | sort -V | tail -n 1)" = "$pin" ] ||
+        die "pins.mk: Buildroot $BUILDROOT_TAG has $var $own, so the pin to $pin can go"
+done
 
 br() {
     make -C "$OUT/src" O="$OUT/output" BR2_EXTERNAL="$HERE" BR2_DL_DIR="$OUT/dl" "$@"

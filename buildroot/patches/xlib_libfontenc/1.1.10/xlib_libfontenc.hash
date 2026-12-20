@@ -1,0 +1,5 @@
+# From https://lists.x.org/archives/xorg-announce/2026-November/003766.html
+sha256  daa186a49e3cc2b6fc585ca09971351e6f010f618abc6a164eda82e42e4aa4d6  libfontenc-1.1.10.tar.xz
+sha512  5908e6a68cdf2af2078454086f408ccff82d08ca7b9a49213d7a1fd6fbd5682742bd000b354e961d1be0654ab73fd59707bdcb4f1b9e19743e2e8fd1b9806e71  libfontenc-1.1.10.tar.xz
+# Locally calculated
+sha256  a4dda7a643b517794bfa23dc9605da030055df38ac8a5b9e1905e690975a59c4  COPYING
