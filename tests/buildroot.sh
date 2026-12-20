@@ -109,6 +109,8 @@ check "in it, the saves directory and the home directory are apple's, and nothin
 if unshare -rn true 2>/dev/null; then
     check "the image's nft accepts its firewall rules (nft -c)" \
         unshare -rn --root="$R" /usr/sbin/nft -c -f /etc/nftables.conf
+    check "tests/box.sh's firewall check reads this image's own nft listing right (SSH and mDNS from local addresses only)" \
+        fw_listing_check "$R" /usr/sbin/nft
 else
     echo "  skip  nft -c (this system doesn't let unshare make a user namespace)"
 fi

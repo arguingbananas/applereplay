@@ -205,6 +205,10 @@ if [ -x "$D/usr/sbin/nft" ] && ! [ "$PROJECT/out/rootfs-dev.tar" -nt "$D/.devroo
     if unshare -rn true 2>/dev/null; then
         check "the image's nft accepts its firewall rules (nft -c)" \
             unshare -rn --root="$D" /usr/sbin/nft -c -f /etc/nftables.conf
+        # tests/box.sh reads the input chain from nft's listing, where the
+        # ICMP set's braces come before the SSH and mDNS rules.
+        check "tests/box.sh's firewall check reads this image's own nft listing right (SSH and mDNS from local addresses only)" \
+            fw_listing_check "$D" /usr/sbin/nft
     else
         echo "  skip  nft -c (this system doesn't let unshare make a user namespace: on Ubuntu, AppArmor's kernel.apparmor_restrict_unprivileged_userns)"
     fi
