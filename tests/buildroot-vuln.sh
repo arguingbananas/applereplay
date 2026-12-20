@@ -133,3 +133,22 @@ check "--image: cve-ignore counts only for the versions it was written about" sh
     ! grep -q "CVE-2026-1004\*\*" report-img-1.0.md && grep -q "CVE-2026-1004\*\*" report-img-0.9.md'
 check "--image: the newer point release is judged from that system's own Buildroot release" sh -c '
     grep -q "Buildroot 2026.08.3 is out\*\* (the image is built from 2026.08)" report-img-1.0.md'
+
+# An image may have been built on another machine: its list names our packages'
+# .hash files by their path there. Buildroot's real SBOM script, when a build
+# left it here, must get through such a list; without it, only ours is checked.
+G=$PROJECT/out/buildroot/src/utils/generate-cyclonedx
+check "--image: a list from another build machine, naming files that aren't here" env PYTHONDONTWRITEBYTECODE=1 python3 -c '
+import importlib.machinery, importlib.util, json, os, subprocess, sys
+loader = importlib.machinery.SourceFileLoader("vc", sys.argv[1])
+vc = importlib.util.module_from_spec(importlib.util.spec_from_loader("vc", loader))
+loader.exec_module(vc)
+foo = {"type": "target", "name": "foo", "virtual": False, "version": "1.0", "licenses": "MIT",
+       "downloads": [{"source": "foo-1.0.tar.gz", "uris": ["https+https://example.org"]}],
+       "hashes": ["/nowhere/foo.hash"], "patches": [], "dependencies": [], "reverse_dependencies": []}
+info = vc.without_hashes(json.dumps({"foo": foo}).encode())
+assert b"/nowhere" not in info and json.loads(info)["foo"]["version"] == "1.0"
+if os.path.exists(sys.argv[2]):
+    out = subprocess.run([sys.executable, sys.argv[2]], input=info, stdout=subprocess.PIPE, check=True).stdout
+    assert [c["version"] for c in json.loads(out)["components"] if c["name"] == "foo"] == ["1.0"]
+' "$V" "$G"

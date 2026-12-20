@@ -112,6 +112,16 @@ def image_tag(path):
     return m.group(1)
 
 
+def without_hashes(info):
+    """An image's show-info without the .hash files it names: for our own
+    packages those are paths on the machine that built it, which the SBOM
+    script would open. They hold the downloads' checksums, not used here."""
+    comps = json.loads(info)
+    for c in comps.values():
+        c.pop("hashes", None)
+    return json.dumps(comps).encode()
+
+
 def make_sbom(info=None):
     """Buildroot's SBOM of the image's configuration, with the NVD's matches.
     info: a built image's show-info instead of the repository's."""
@@ -122,6 +132,7 @@ def make_sbom(info=None):
         info = run([os.path.join(HERE, "build.sh"), "make", "-s", "show-info"], cwd=REPO)
     else:
         run([os.path.join(HERE, "build.sh"), "config"], cwd=REPO)  # for Buildroot's scripts
+        info = without_hashes(info)
     src = os.path.join(OUT, "src")
     sbom = run([sys.executable, os.path.join(src, "utils", "generate-cyclonedx")], input=info)
     nvd = os.path.join(DATA, "nvd")
