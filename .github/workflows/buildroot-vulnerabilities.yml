@@ -1,7 +1,8 @@
 # Weekly: has anything been fixed that the Buildroot image lacks? Runs
 # buildroot/vuln-check, which needs no build: Buildroot's configuration (make
-# show-info), the NVD (a mirror on GitHub, about 4 GB), the kernel CVE team's
-# records (about 700 MB), kernel.org's release list and Buildroot's tags. See
+# show-info), the NVD (a mirror on GitHub, about 4 GB), Debian's security
+# tracker (about 100 MB), the kernel CVE team's records (about 700 MB),
+# kernel.org's release list and Buildroot's tags. See
 # the script for what counts. When there is something to act on it opens an
 # issue, or updates the open one, and the run fails; when there is nothing
 # left it closes the issue. On a pull request that touches buildroot/ it only

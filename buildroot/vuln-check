@@ -22,6 +22,12 @@ What it checks, and where from:
   as patched or not applicable, are left out; so is what buildroot/cve-ignore
   explains (the NVD's version ranges are often wrong or wider than the code
   built here). A CVE left over is something to look into.
+- The same, for the CVEs the NVD hasn't analysed: about a quarter of them, most
+  marked "Deferred" (it doesn't plan to). cve-check can't match those, but the
+  same files hold what each CVE's reporter wrote: the product and, usually, the
+  versions affected. Where the versions aren't given in a form a program can
+  read, Debian's security tracker (about 100 MB) decides: open there, or fixed
+  only in a version newer than ours, counts; "unimportant" there doesn't.
 - The kernel: the kernel CVE team's own records (vulns.git on kernel.org, about
   700 MB, out/buildroot/vuln/kernel), which name for each CVE the stable
   releases that fix it and the files it touches. A CVE counts only if a file it
@@ -33,13 +39,15 @@ What it checks, and where from:
 - Buildroot: a newer point release of the pinned version (its git tags).
 
 For tests, every download can be replaced by a file: --sbom (cve-check's
-output), --kernel-vulns (a directory laid out like vulns.git),
+output), --nvd (a directory laid out like the NVD mirror), --debian (the
+tracker's JSON), --kernel-vulns (a directory laid out like vulns.git),
 --kernel-releases (kernel.org's releases.json), --buildroot-tags (one tag a
 line); --ignore and --kernel-sources replace those two files.
 """
 import argparse
 import gzip
 import json
+import multiprocessing
 import os
 import re
 import shutil
@@ -60,8 +68,25 @@ SOURCES = os.path.join(HERE, "kernel-sources.txt")
 NVD_URL = "https://github.com/fkie-cad/nvd-json-data-feeds/"
 KERNEL_VULNS_URL = "https://git.kernel.org/pub/scm/linux/security/vulns.git"
 KERNEL_RELEASES_URL = "https://www.kernel.org/releases.json"
+DEBIAN_URL = "https://security-tracker.debian.org/tracker/data/json"
 BUILDROOT_REPO = "https://gitlab.com/buildroot.org/buildroot.git"
 FIXED_STATES = ("resolved", "resolved_with_pedigree", "in_triage", "not_affected", "false_positive")
+# Other names CVE reporters and Debian use for a package, besides Buildroot's
+# name (without xlib_ and the like) and the product in its CPE.
+REPORTED_AS = {
+    "gcc-final": ("gcc", "gnu compiler collection"),
+    "glibc": ("gnu c library", "the gnu c library"),
+    "libopenssl": ("openssl",),
+    "libzlib": ("zlib",),
+    "sdl2": ("sdl", "libsdl", "libsdl2"),
+    "wpa_supplicant": ("hostapd", "hostap", "wpa"),
+    "xserver_xorg-server": ("xserver", "x server", "x.org server", "x.org x server", "xorg-x11-server", "xorg-server"),
+}
+DEBIAN_SOURCE = {
+    "gcc-final": "gcc-15", "libnl": "libnl3", "libopenssl": "openssl", "libusb": "libusb-1.0",
+    "libzlib": "zlib", "sdl2": "libsdl2", "util-linux-libs": "util-linux", "wpa_supplicant": "wpa",
+    "xlib_libXfont2": "libxfont", "xserver_xorg-server": "xorg-server",
+}
 
 
 class CheckFailed(Exception):
@@ -177,6 +202,176 @@ def package_findings(sbom, ignore, used):
                 continue
             found.append((v["id"], c["name"], c.get("version", "?"), sev, text))
     return sorted(set(found))
+
+
+def plain(name):
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+
+def short(name):
+    """Buildroot's name without the group it puts X.Org's packages in."""
+    return re.sub(r"^(xlib|xapp|xdriver|xfont|xdata|xutil|xserver)_", "", name)
+
+
+def release(s):
+    """A version's numbers, without trailing zeros: 2.44 and 2.44.0 are the same."""
+    v = ver(s)
+    while v and v[-1] == 0:
+        v = v[:-1]
+    return v
+
+
+def our_version(comp):
+    """A component's version as numbers; None for a bare commit."""
+    cpe = (comp.get("cpe") or "").split(":")
+    if len(cpe) > 6:  # glibc's is 2.44, not 2.44-92-gc7f6...; OpenSSH's 10.6 and p2
+        return release(cpe[5] + (" " + cpe[6] if cpe[6] not in ("-", "*") else ""))
+    version = comp.get("version") or ""
+    return None if re.fullmatch(r"[0-9a-f]{40}", version) else release(version) or None
+
+
+def reported_range(e, v):
+    """Whether one of a reporter's version entries covers v; None when it
+    can't be told: a commit, a distribution's own versions, words."""
+    first = e.get("version") or ""
+    if v is None or e.get("versionType") == "git" or re.fullmatch(r"[0-9a-f]{12,40}", first):
+        return None
+    end = e.get("lessThan") or e.get("lessThanOrEqual")
+    if end:
+        if not release(first) and not re.fullmatch(r"v?[0.]+|\*|", first):
+            return None
+        if end == "*":
+            return v >= release(first)
+        if not release(end):
+            return None
+        # "262, 261.2, 260.4": a fix in each series. From the newest on, fixed.
+        end = max(release(x) for x in end.split(","))
+        return release(first) <= v and (v < end if e.get("lessThan") else v <= end)
+    # GitHub's advisories: ">= 2.39, < 2.41.5".
+    terms = re.findall(r"(<=|>=|<|>|=)\s*v?([0-9][\w.+-]*)", first)
+    if terms:
+        compare = {"<": v.__lt__, "<=": v.__le__, ">": v.__gt__, ">=": v.__ge__, "=": v.__eq__}
+        return all(compare[op](release(x)) for op, x in terms)
+    if re.fullmatch(r"v?[0-9]+([._-]?[0-9a-z]+)*", first):
+        # One version, the one looked at: says nothing about a newer one.
+        return True if release(first) == v else None if release(first) < v else False
+    return None
+
+
+def reported_status(data, v):
+    """(affected or None for can't tell, the fixed version if given) for one
+    product in a CVE's record, by its reporter."""
+    if plain(data.get("vendor")) == "redhat":  # its packages' versions, not the upstream's
+        return None, None
+    entries = data.get("versions") or []
+    bad = [(reported_range(e, v), e) for e in entries if e.get("status") == "affected"]
+    if any(hit for hit, _ in bad):
+        hit = next(e for h, e in bad if h)
+        fix = hit.get("lessThan") or ""
+        m = re.search(r"<\s*([0-9][\w.+-]*)", hit.get("version") or "")
+        return True, fix if release(fix) else m.group(1) if m else None
+    good = [reported_range(e, v) for e in entries if e.get("status") == "unaffected"]
+    if any(good):
+        return False, None
+    if data.get("defaultStatus") == "affected" and good and None not in good:
+        return True, None
+    if not bad or any(h is None for h, _ in bad):
+        return None, None
+    return False, None
+
+
+def unanalysed(job):
+    """The records under one directory of the NVD mirror that it has given no
+    products of its own, and whose reporter names one of these products."""
+    top, names = job
+    out = []
+    for where, _, files in os.walk(top):
+        for name in files:
+            if not (name.startswith("CVE-") and name.endswith(".json")):
+                continue
+            with open(os.path.join(where, name), "rb") as f:
+                raw = f.read()
+            if b'"configurations"' in raw and json.loads(raw).get("configurations"):
+                continue
+            cve = json.loads(raw)
+            if cve.get("vulnStatus") == "Rejected":
+                continue
+            for a in cve.get("affected") or []:
+                for data in a.get("affectedData") or []:
+                    if plain(data.get("product")) == "xwayland":  # shares the X server's repository
+                        continue
+                    repo = re.sub(r"(\.git)?/*$", "", data.get("repo") or "").rsplit("/", 1)[-1]
+                    called = {plain(x) for x in (data.get("product"), data.get("packageName"), repo)}
+                    if called & names:
+                        out.append((cve, data, called & names))
+    return out
+
+
+def reported_findings(sbom, nvd, debian, ignore, used):
+    """Target packages' CVEs that the NVD hasn't analysed, by their reporters'
+    product and versions: as package_findings. debian() gives the tracker's data."""
+    comps, names = {}, {}
+    for c in sbom.get("components", []):
+        if c.get("scope") == "excluded" or c["name"] in ("linux", "linux-headers"):
+            continue
+        comps[c["name"]] = c
+        cpe = (c.get("cpe") or "").split(":")
+        for n in {c["name"], short(c["name"]), cpe[4] if len(cpe) > 4 else ""} | set(REPORTED_AS.get(c["name"], ())):
+            if plain(n):
+                names.setdefault(plain(n), set()).add(c["name"])
+    # What Buildroot has patched or ruled out itself.
+    settled = {(v["id"], a.get("ref")) for v in sbom.get("vulnerabilities", [])
+               if v.get("analysis", {}).get("state") in FIXED_STATES for a in v.get("affects", [])}
+
+    jobs = [(os.path.join(nvd, year, part), set(names)) for year in sorted(os.listdir(nvd)) if year.startswith("CVE-")
+            for part in sorted(os.listdir(os.path.join(nvd, year)))]
+    if not jobs:
+        raise CheckFailed("%s isn't the NVD mirror" % nvd)
+    records = {}  # (cve, package): [the record, [what each matching product says]]
+    with multiprocessing.Pool(min(os.cpu_count() or 1, 6)) as pool:
+        for part in pool.imap_unordered(unanalysed, jobs, chunksize=16):
+            for cve, data, called in part:
+                for name in set().union(*(names[x] for x in called)):
+                    records.setdefault((cve["id"], name), [cve, []])[1].append(
+                        reported_status(data, our_version(comps[name])))
+
+    found = []
+    for (cve_id, name), (cve, says) in records.items():
+        if (cve_id, comps[name]["bom-ref"]) in settled:
+            continue
+        hits = [fix for hit, fix in says if hit]
+        if hits:
+            note = next(("fixed in " + fix for fix in hits if fix), "no fixed version given")
+        elif any(hit is False for hit, _ in says):
+            continue
+        else:
+            note = debian_says(debian(), cve_id, name, our_version(comps[name]))
+            if not note:
+                continue
+        if (cve_id, name) in ignore:
+            used.add((cve_id, name))
+            continue
+        levels = {m.get("cvssData", {}).get("baseSeverity") or m.get("baseSeverity")
+                  for ms in (cve.get("metrics") or {}).values() for m in ms}
+        sev = next((x.lower() for x in ("CRITICAL", "HIGH", "MEDIUM", "LOW") if x in levels), "unrated")
+        text = next((d["value"] for d in cve.get("descriptions", []) if d.get("lang") == "en"), "")
+        found.append((cve_id, name, comps[name].get("version", "?"), "%s; %s" % (sev, note), " ".join(text.split())[:160]))
+    return sorted(found)
+
+
+def debian_says(tracker, cve_id, name, v):
+    """Why a CVE with no readable versions counts, or None when it doesn't."""
+    entry = tracker.get(DEBIAN_SOURCE.get(name, short(name).lower()), {}).get(cve_id)
+    sid = (entry or {}).get("releases", {}).get("sid")
+    if not sid:
+        return "no versions given, and not in Debian's tracker for this package"
+    if sid.get("status") != "resolved":
+        return None if sid.get("urgency") == "unimportant" else "open in Debian"
+    fixed = sid.get("fixed_version") or "0"
+    upstream = re.split(r"[+~]", re.sub(r"^\d+:", "", fixed).rsplit("-", 1)[0])[0]
+    if fixed == "0" or (v and release(upstream) <= v):
+        return None
+    return "fixed in Debian's " + fixed
 
 
 def in_range(e, v):
@@ -309,7 +504,25 @@ def report(args):
         out = run(["git", "ls-remote", "--tags", "--refs", BUILDROOT_REPO, tag + "*"]).decode()
         tags = [line.rsplit("/", 1)[-1] for line in out.splitlines()]
 
-    packages = package_findings(sbom, ignore, used)
+    nvd = args.nvd
+    if not nvd:
+        nvd = os.path.join(DATA, "nvd", "git")
+        if args.sbom:  # else make_sbom has just updated it
+            shallow_clone(NVD_URL, nvd)
+    tracker = {}
+
+    def debian():
+        if not tracker:
+            if args.debian:
+                with open(args.debian) as f:
+                    tracker.update(json.load(f))
+            else:
+                with urllib.request.urlopen(DEBIAN_URL, timeout=300) as r:
+                    tracker.update(json.load(r))
+        return tracker
+
+    packages = sorted(package_findings(sbom, ignore, used) + reported_findings(sbom, nvd, debian, ignore, used),
+                      key=lambda f: (f[1], f[0]))
     kernel = kernel_findings(vulns, kv, compiled, ignore, used)
     newest, eol = newest_kernel(releases, kv)
     newer_br = newest_buildroot(tags, tag)
@@ -367,6 +580,8 @@ def main():
     p.add_argument("--image", metavar="DIR", help="check that system instead of the repository's configuration")
     p.add_argument("--packages", default=PACKAGES, help="instead of buildroot/packages")
     p.add_argument("--sbom", help="cve-check's output instead of running it")
+    p.add_argument("--nvd", help="a copy of the NVD mirror instead of downloading it")
+    p.add_argument("--debian", help="Debian's security tracker (its JSON) instead of downloading it")
     p.add_argument("--kernel-vulns", help="a copy of the kernel's vulns.git instead of downloading it")
     p.add_argument("--kernel-releases", help="kernel.org's releases.json instead of downloading it")
     p.add_argument("--buildroot-tags", help="Buildroot's tags, one a line, instead of asking its repository")

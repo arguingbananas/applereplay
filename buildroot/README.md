@@ -144,6 +144,12 @@ distutils.
   what [`cve-ignore`](cve-ignore) explains, one line and a reason each: the
   NVD's version ranges are often wrong or open-ended, and some CVEs are in code
   not built here. Anything else is reported.
+- **Packages, what the NVD hasn't analysed:** nearly 100,000 published CVEs have
+  no products or versions from the NVD, most marked "Deferred" (it doesn't plan
+  to add them), so Buildroot's check can't match them. The same files hold what
+  each CVE's reporter wrote, which nearly always names the product and usually
+  the versions; `vuln-check` matches those itself. Where they aren't in a form a
+  program can read, Debian's security tracker decides (about 100 MB each run).
 - **The kernel:** the kernel CVE team's own records (vulns.git, about 700 MB),
   which say for each CVE which stable releases fix it and which files it
   touches. Only CVEs touching what this kernel compiles count: the files and
@@ -172,6 +178,9 @@ built or not used, 5 low: a local denial of service in avahi and BusyBox crashes
 on crafted scripts); 42 kernel CVEs that no 6.18 release fixes yet, about 20 of
 them in BPF. (It said 45 then: three were already fixed in 6.18.68, in records
 written in a way the check misread until 2026-12-19.)
+
+That "nothing" was wrong: until 2026-12-20 the check didn't read the reporters'
+own sections, and missed everything the NVD hadn't analysed.
 
 ## On GitHub
 
