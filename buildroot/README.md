@@ -123,6 +123,12 @@ tools/update-box system --rollback  # boot the previous system again
   The previous disk and a record of the release (`/var/lib/applereplay/totalreplay`)
   are kept on the data partition. `TOTALREPLAY_HDV=FILE` puts back a disk saved
   from a box, saves and all.
+  Tried on the Apple TV (2026-12-20; the box on 6.1, the newest release, so
+  moved to 6.0.1 and back): `--check` listed both of its saves (cheat mode on,
+  a level of Sand) as carried; the update took 31 s, linapple back a second
+  after the new disk was in, and the saves were on the new disk; `--rollback`
+  took 10 s and put the box's disk back byte for byte, and since the box had
+  no record of its release before, it removed the one the update had written.
 
 ## Vulnerabilities
 
