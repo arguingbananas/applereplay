@@ -1,0 +1,13 @@
+# Total Replay's releases: the SHA-256 of each untouched Total.Replay.hdv at
+# github.com/a2-4am/4cade/releases, and its version. By these
+# tools/update-box totalreplay knows a release from a disk with saves on it:
+# two releases can be as alike as that (6.0 and 6.0.1 differ in 92 of 65,535
+# blocks). A release newer than this list: add it here, or see
+# ALLOW_OTHER_ASSET in README.md.
+0bac068b4e81a01a62686236a9ad2b35a58a850668cd4012247937315b7c11e8  5.0
+1f484f7df2285417d65eb7f8f14924dbbf8faacdd545bc6613e3946557271efa  5.0.1
+067112f93fd664806a75e1e6de9be8777333680bbd3a974dffd88c2598135fde  5.1
+50eb6f1b9183805c673453e7a6ffd2136e718d4eb8e9d9580826e2e081f4e102  5.2
+7977659e1c897518f0afc5c7d89f447bb6499ebd3c2250f72365fc8cb1d7f519  6.0
+82847d881f37818a795c0c5c0e39b9a558c7389c8aa577a5fe4b57567573c616  6.0.1
+7434fb5d0fc45279f76ee7d2e5291612e72e315b00989cef9e1fe091301164be  6.1

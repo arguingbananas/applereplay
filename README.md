@@ -154,10 +154,10 @@ Settings, as environment variables:
 | --- | --- | --- |
 | `TMPDIR` | `build.sh`: where the system is unpacked (about 2 GB) | `/dev/shm` if it has 4 GB free, else `/tmp` |
 | `LINAPPLE_REF` | `build.sh`: the linapple commit to build (warns when it isn't the tested one) | the tested commit |
-| `ALLOW_OTHER_ASSET` | `build.sh`: `1` builds a `total-replay.hdv` that isn't in `assets.sha256` | stops |
+| `ALLOW_OTHER_ASSET` | `build.sh`: `1` builds a `total-replay.hdv` that isn't in `assets.sha256`; `tools/update-box totalreplay`: `1` takes `TOTALREPLAY_HDV` as a release that isn't in `tools/totalreplay-releases` yet | stops |
 | `REQUIRE_WIFI` | `build.sh`: `1` fails the build if the b43 firmware can't be downloaded | builds without Wi-Fi |
 | `ROOT_SIZE_MIB` | `mkimage.sh`: size of the root partition | 6144 |
-| `TOTALREPLAY_HDV` | `tools/update-box totalreplay`: the Total Replay disk to put on the box | `assets/total-replay.hdv` |
+| `TOTALREPLAY_HDV` | `tools/update-box totalreplay`: the Total Replay disk to put on the box, a release or a box's own saved disk | `assets/total-replay.hdv` |
 | `TEST_BOX` | `tests/run`: `1` also tests a running Apple TV over SSH | unset |
 | `TEST_HOST` | `tests/run`: the Apple TV's SSH address | `apple@applereplay.local` |
 | `TEST_PERF` | `tests/run`: `1` (with `TEST_BOX=1`) also measures linapple's speed on saved scenes, taking over the TV for about 5 minutes; `record` stores new reference screenshots | unset |
