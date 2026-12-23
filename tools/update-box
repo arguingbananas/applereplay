@@ -946,6 +946,58 @@ system_upload_tool() {
     box "rm -rf $SYSTMP && mkdir $SYSTMP" && box "cat > $SYSTMP/update-box-kernel" < "$TOOLS/update-box-kernel" ||
         die "couldn't copy tools/update-box-kernel to $host"
 }
+# system_state: the boot partition's state (update-box-kernel state) in
+# st_marker, st_mk, st_pl, st_root, st_prev; fails when the box didn't give it
+# all (it stopped answering, say).
+system_state() {
+    st=$(box "sudo sh $SYSTMP/update-box-kernel state") || true
+    [ "$(echo "$st" | tail -n1)" = end ] || return 1
+    st_marker=$(echo "$st" | sed -n 's/^marker //p')
+    st_mk=$(echo "$st" | sed -n 's/^mach_kernel //p')
+    st_pl=$(echo "$st" | sed -n 's/^plist //p')
+    st_root=$(echo "$st" | sed -n 's/^root //p')
+    st_prev=$(echo "$st" | sed -n 's/^prev-root //p')
+}
+system_lost() {
+    die "lost touch with $host $1. Don't reboot it: once it answers again, run the same command again, which puts system $slot's boot files back first if they need it"
+}
+# system_recover: before anything else, an earlier run that was cut off (a
+# power cut, a lost connection) is undone, so the boot partition is system
+# $slot's pair again: a swap left with its marker, or system $other's pair in
+# place without the update that put it there having finished. Either way the
+# .prev pair is the running system's, complete, and update-box-kernel rollback
+# puts it back. A rollback to system $other that was cut off is left to
+# system --rollback, which finishes it.
+system_recover() {
+    system_state || system_lost "while reading its boot partition"
+    if [ "$st_marker" = yes ]; then
+        why="an earlier update of the boot files was cut off halfway"
+    elif [ "$st_root" = "$run" ]; then
+        return 0
+    elif [ "$st_root" = "$to" ] && [ "$st_prev" = "$to" ]; then
+        [ -n "$rollback_overlay" ] && return 0
+        die "a rollback to system $other didn't finish (its boot flags are in place, the .prev ones too): run tools/update-box system --rollback again"
+    elif [ "$st_root" = "$to" ] && [ "$st_prev" = none ]; then
+        die "system $other's boot files are in place with no .prev pair: a rollback to it finished but $host wasn't rebooted onto it. Reboot it (sudo systemctl reboot), then run this again"
+    elif [ "$st_root" = "$to" ]; then
+        why="system $other's boot files are in place, but the update that put them there didn't finish"
+    else
+        die "$host's boot flags name partition ${st_root:-?}, and it runs $run: don't reboot it; shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover"
+    fi
+    [ "$st_prev" = "$run" ] ||
+        die "$why, and the .prev boot flags name partition ${st_prev:-?}, not the running system's: don't reboot $host; shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover"
+    if [ -n "$check_only" ]; then
+        echo "     $why: tools/update-box system puts system $slot's back first"
+        return 0
+    fi
+    echo "Note: $why; putting system $slot's boot files back first..."
+    box "sudo sh $SYSTMP/update-box-kernel rollback" ||
+        die "putting system $slot's boot files back failed: don't reboot $host. Run this again; if it fails again, shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover"
+    system_state || system_lost "while checking its boot partition"
+    [ "$st_marker" = no ] && [ "$st_root" = "$run" ] ||
+        die "system $slot's boot files aren't back as they should be: don't reboot $host; shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover"
+    echo "     system $slot's boot files are back"
+}
 # system_reboot PARTUUID SYSTEM WHAT: reboot onto that partition and check.
 system_reboot() {
     reboot_box || die "$host didn't come back within ${UPDATE_BOX_REBOOT_WAIT:-300} s. Put its stick in this computer and run tools/boot-recover, which boots the system it ran before (the saves, on the data partition, are kept)."
@@ -982,6 +1034,8 @@ system() {
     else
         echo "     system $other holds no complete system"
     fi
+    system_upload_tool
+    system_recover
     [ -z "$rollback_overlay" ] || { system_rollback; return; }
 
     for f in "$SYS-system.ext4.gz" "$SYS-system.sha256" "$SYS-system.release" mach_kernel; do
@@ -998,9 +1052,14 @@ system() {
     echo "out: $(system_what "$new")"
     if [ "$(echo "$new" | val IMAGE_MADE)" = "$(echo "$rel" | val IMAGE_MADE)" ]; then
         echo "system: up to date"
+        box "rm -rf $SYSTMP" || true
         return 0
     fi
-    [ -z "$check_only" ] || { echo "  -> tools/update-box system (writes system $other, reboots the box)"; return 0; }
+    [ -z "$check_only" ] || {
+        echo "  -> tools/update-box system (writes system $other, reboots the box)"
+        box "rm -rf $SYSTMP" || true
+        return 0
+    }
 
     dev=/dev/disk/by-partuuid/$to
     psize=$(box "sudo blockdev --getsize64 $dev") || die "can't read the size of $host's system $other"
@@ -1028,17 +1087,30 @@ system() {
         box "cat > $SYSTMP/new/com.apple.Boot.plist" < "$plist" || die "couldn't copy the boot files to $host"
     rc=0
     box "sudo sh $SYSTMP/update-box-kernel install $SYSTMP/new $mk $mk_pl" || rc=$?
-    # Exit 2: the live pair may be half new, with system $slot's pair kept as
-    # .prev; put that back now (system --rollback can't: it only goes to
-    # system $other). Exit 1 left system $slot's pair live.
-    if [ $rc -ge 2 ]; then
-        box "sudo sh $SYSTMP/update-box-kernel rollback" ||
-            die "the boot files didn't go in, and putting system $slot's back failed too: $BOOTP may be left half updated. Don't reboot $host. Shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover, which puts system $slot's boot files back"
+    # A failure is judged by what the boot partition holds, not by the exit
+    # status alone: a lost connection gives 255, and an unmount that fails at
+    # the end gives 2 even when the files were never touched (the .prev pair
+    # may then be an older update's, which must not go live) or all went in.
+    if [ $rc != 0 ]; then
+        system_state || system_lost "while its boot files were being replaced"
+        if [ "$st_marker" = yes ]; then
+            # Cut off halfway: the live pair may be half new; the .prev pair,
+            # written before the marker, is system $slot's.
+            [ "$st_prev" = "$run" ] && box "sudo sh $SYSTMP/update-box-kernel rollback" ||
+                die "the boot files didn't go in, and putting system $slot's back failed too: $BOOTP may be left half updated. Don't reboot $host. Shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover, which puts system $slot's boot files back"
+            rc=2
+        elif [ "$st_mk" = "$mk" ] && [ "$st_pl" = "$mk_pl" ] && [ "$st_prev" = "$run" ]; then
+            rc=0  # all in: only the answer, or the unmount after, went wrong
+        elif [ "$st_root" = "$run" ]; then
+            rc=1  # nothing live changed
+        else
+            die "the boot files didn't go in, and $BOOTP holds neither system's pair as it should: don't reboot $host; shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover"
+        fi
     fi
     # The record last: only now does a rollback have the right pair to go to.
     [ $rc != 0 ] || box "sudo sh -c 'echo \"$(system_what "$new")\" > $SYSREC/system-$other && sync'" || {
         box "sudo sh $SYSTMP/update-box-kernel rollback" ||
-            die "couldn't record system $other on $host, and putting system $slot's boot files back failed: don't reboot $host; shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover"
+            die "couldn't record system $other on $host, and putting system $slot's boot files back failed too (or $host stopped answering). Don't reboot it: once it answers, run the same command again, which puts them back first; if that fails, shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover"
         rc=3
     }
     box "rm -rf $SYSTMP" || true
@@ -1055,7 +1127,6 @@ system() {
 system_rollback() {
     box "test -f $SYSREC/system-$other" ||
         die "system $other holds no complete system (none written there yet, or its last update didn't finish): nothing to roll back to"
-    system_upload_tool
     box "sudo sh $SYSTMP/update-box-kernel has-prev" ||
         die "$host's boot partition has no mach_kernel.prev and com.apple.Boot.plist.prev: nothing to roll back to"
     prev=$(box "sudo sh -c 'm=; mountpoint -q $BOOTP || { mount $BOOTP && m=1; }; cat $BOOTP/com.apple.Boot.plist.prev; [ -z \"\$m\" ] || umount $BOOTP'" | system_partuuid)
