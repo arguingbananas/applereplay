@@ -25,7 +25,8 @@
 #                                      its saves would carry over
 #   tools/update-box totalreplay [host]  put that release on the box, with the
 #                                      saves (high scores, levels, cheat mode);
-#                                      TOTALREPLAY_HDV names another disk
+#                                      TOTALREPLAY_HDV names another disk: a
+#                                      release, or a box's own saved disk
 #   tools/update-box totalreplay --rollback [host]
 #                                      the disk the box had before, back
 #   tools/update-box kernel --check [host]
@@ -575,26 +576,41 @@ EOF
 # Total Replay's disk. The games write their high scores and levels into it,
 # so a new release is built on the build host from its untouched disk plus
 # the box's saves (tools/prodos carry), and the box's own disk is kept for
-# rollback. The untouched disk of every release seen in assets/ is kept in
-# out/totalreplay/, so the one a box started from is there after assets/
-# moves on.
+# rollback. The untouched disk of every release this has put on a box, or seen
+# in assets/ during an update, is kept in out/totalreplay/, so the one a box
+# started from is there after assets/ moves on.
 TRDISK=/var/games/apple2/total-replay.hdv
 TRPREV=/usr/local/lib/totalreplay/previous-totalreplay
-# release_of DISK: the SHA-256 of the untouched release DISK comes from, or
-# nothing. Saves change a few blocks of a release's disk (3 in the owner's),
-# another release nearly all of its 65,535, so it is a kept disk within 1,024
-# blocks: the oldest one, because a disk with saves on it can be among them
-# (until 1.0.4 one put on a box with TOTALREPLAY_HDV was kept as if it
-# were a release; taken for one, its saves would not carry to the next).
-release_of() {
+# A kept disk is a release only if tools/totalreplay-releases lists it, or
+# out/totalreplay/releases does (the same format: releases newer than that
+# list). Others are left alone: until 1.0.4 a box's saved disk, put back with
+# TOTALREPLAY_HDV, was kept beside them as if it were one.
+# release_name SUM: the version of the release with that SHA-256, or nothing.
+release_name() {
+    cat "$TOOLS/totalreplay-releases" "$S/releases" 2>/dev/null |
+        awk -v s="$1" '$1 == s { print $2; exit }'
+}
+# release_path SUM: the untouched disk of that release here, or nothing.
+release_path() { sed -n "s/^$1  //p" "$W/releases"; }
+# closest_release DISK: the SHA-256 of the release here that DISK, with saves
+# on it, comes from: the one that differs least, within 1,024 blocks (saves
+# change a few). Nothing when there is none.
+closest_release() {
     size=$(wc -c < "$1")
-    ls -tr "$S" | sed -n '/\.hdv$/p' | while read -r f; do
-        [ "$(wc -c < "$S/$f")" = "$size" ] || continue
-        # awk stops reading (and so cmp) as soon as it's too many.
-        d=$(cmp -l "$S/$f" "$1" 2>/dev/null | awk '{ b = int(($1 - 1) / 512) } NR == 1 || b != p { n++; p = b } n > 1024 { exit } END { print n + 0 }')
-        if [ "$d" -le 1024 ]; then basename "$f" .hdv; break; fi
-    done
-    return 0
+    best=1025 found=
+    while read -r sum f; do
+        [ "$(wc -c < "$f")" = "$size" ] || continue
+        # awk stops reading (and so cmp) as soon as it's no better.
+        d=$(cmp -l "$f" "$1" 2>/dev/null | awk -v max="$best" '{ b = int(($1 - 1) / 512) } NR == 1 || b != p { n++; p = b } n >= max { exit } END { print n + 0 }')
+        [ "$d" -ge "$best" ] || { best=$d; found=$sum; }
+    done < "$W/releases"
+    echo "$found"
+}
+# keep_release SUM DISK: an untouched disk kept in out/totalreplay/, and
+# listed there when tools/totalreplay-releases doesn't know it.
+keep_release() {
+    [ -f "$S/$1.hdv" ] || { cp "$2" "$S/$1.tmp" && mv "$S/$1.tmp" "$S/$1.hdv"; }
+    [ -n "$(release_name "$1")" ] || echo "$1  $(date -u +added-%Y-%m-%d)" >> "$S/releases"
 }
 # kiosk_stop: the kiosk (tty1's login, X, linapple) stopped. Until kiosk_start,
 # any exit starts it again, so a failure never leaves the TV blank.
@@ -615,39 +631,55 @@ totalreplay() {
     if [ -n "$rollback_overlay" ]; then totalreplay_rollback; return; fi
     new=${TOTALREPLAY_HDV:-$PROJECT/assets/total-replay.hdv}
     [ -f "$new" ] || die "no $new (the release to put on the box; TOTALREPLAY_HDV names another)"
+    case ${ALLOW_OTHER_ASSET:-0} in 0|1) ;; *) die "ALLOW_OTHER_ASSET must be 0 or 1" ;; esac
     S=$OUT/totalreplay
-    mkdir -p "$S"
-    # assets/'s disk is a release. Another one is too, unless it is a kept
-    # release with saves on it: a box's own saved disk, put back.
+    W=$OUT/test/update-box-totalreplay
+    rm -rf "$W" && mkdir -p "$S" "$W"
+    # The releases here, by content ("SHA256  path"): the kept ones and
+    # assets/'s disk, which is one (build.sh checks it).
+    a=$PROJECT/assets/total-replay.hdv
+    for f in "$S"/*.hdv "$a"; do
+        [ -f "$f" ] || continue
+        sum=$(sha256sum < "$f" | cut -d' ' -f1)
+        [ "$f" = "$a" ] || [ -n "$(release_name "$sum")" ] || continue
+        grep -q "^$sum " "$W/releases" 2>/dev/null || echo "$sum  $f" >> "$W/releases"
+    done
+    touch "$W/releases"
+    # The disk to put on: a release, or a box's own saved disk put back, which
+    # counts as the release it comes from.
     newsum=$(sha256sum < "$new" | cut -d' ' -f1)
     newrel=$newsum
-    if [ ! -f "$S/$newsum.hdv" ] || [ -n "${TOTALREPLAY_HDV:-}" ]; then
-        a=$PROJECT/assets/total-replay.hdv
-        if [ -f "$a" ]; then
-            asum=$(sha256sum < "$a" | cut -d' ' -f1)
-            [ -f "$S/$asum.hdv" ] || cp -p "$a" "$S/$asum.hdv"
+    if [ -z "$(release_path "$newsum")" ]; then
+        if [ -n "$(release_name "$newsum")" ] || [ "${ALLOW_OTHER_ASSET:-0}" = 1 ]; then
+            echo "$newsum  $new" >> "$W/releases"
+        else
+            newrel=$(closest_release "$new")
+            [ -n "$newrel" ] || die "$new is neither a Total Replay release this knows (tools/totalreplay-releases) nor one of those here with saves on it. If it is a box's saved disk, first copy the untouched disk of the release it came from into $S/; if it is a newer release's untouched disk, run this again with ALLOW_OTHER_ASSET=1"
         fi
-        [ -z "${TOTALREPLAY_HDV:-}" ] || newrel=$(release_of "$new")
-        [ -n "$newrel" ] || { cp -p "$new" "$S/$newsum.hdv"; newrel=$newsum; }
     fi
-    W=$OUT/test/update-box-totalreplay
-    rm -rf "$W" && mkdir -p "$W"
+    # Kept for later updates (--check keeps nothing).
+    if [ -z "$check_only" ]; then
+        [ ! -f "$a" ] || keep_release "$(sha256sum < "$a" | cut -d' ' -f1)" "$a"
+        keep_release "$newrel" "$(release_path "$newrel")"
+    fi
     # The disk as the box has it: with the kiosk stopped for a real update, so
     # nothing writes to it between this copy and the swap.
     [ -n "$check_only" ] || kiosk_stop
     box "sync; sudo cat $TRDISK" > "$W/box.hdv"
-    # The release the box started from: as recorded on the box, when that
-    # disk is kept here (and is a release); else the kept one its disk is
+    # The release the box started from: the one its record names; or, when the
+    # record names none (a saved disk, before 1.0.4), the one its disk is
     # closest to.
     oldsum=$(box cat /etc/applereplay-release | val TOTALREPLAY_SHA256)
-    if [ -n "$oldsum" ] && [ -f "$S/$oldsum.hdv" ]; then
-        oldrel=$(release_of "$S/$oldsum.hdv")
-    else
-        oldrel=$(release_of "$W/box.hdv")
+    oldrel=
+    if [ -n "$oldsum" ] && [ -n "$(release_path "$oldsum")" ]; then
+        oldrel=$oldsum
+    elif [ -z "$oldsum" ] || [ -z "$(release_name "$oldsum")" ]; then
+        oldrel=$(closest_release "$W/box.hdv")
     fi
     [ -n "$oldrel" ] || {
         [ -n "$check_only" ] || kiosk_start
-        die "can't tell which release the box started from: none in out/totalreplay/ is like its disk (recorded: ${oldsum:-nothing})"
+        v=$([ -z "$oldsum" ] || release_name "$oldsum")
+        die "the untouched disk of the release the box started from isn't here (${v:+Total Replay $v, }recorded: ${oldsum:-nothing}). Copy it into $S/ and run this again; if it is there and newer than tools/totalreplay-releases, add its line to $S/releases"
     }
     short=$(echo "$newrel" | cut -c1-12)
     [ "$newrel" = "$newsum" ] || short="$short with the saves on $(basename "$new")"
@@ -657,7 +689,7 @@ totalreplay() {
         return 0
     fi
     rc=0
-    "$TOOLS/prodos" carry "$S/$oldrel.hdv" "$W/box.hdv" "$new" "$W/new.hdv" > "$W/carry.txt" || rc=$?
+    "$TOOLS/prodos" carry "$(release_path "$oldrel")" "$W/box.hdv" "$new" "$W/new.hdv" > "$W/carry.txt" || rc=$?
     [ "$rc" -le 1 ] || { cat "$W/carry.txt"; [ -n "$check_only" ] || kiosk_start; die "couldn't build the new disk"; }
     echo "totalreplay: $(echo "$oldrel" | cut -c1-12) on the box, $short to put on it; the box's saves:"
     sed 's/^/  /' "$W/carry.txt"
