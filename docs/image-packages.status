@@ -647,7 +647,7 @@ Package: libexpat1
 Status: install ok installed
 Architecture: i386
 Source: expat
-Version: 2.5.0-1+deb12u5
+Version: 2.5.0-1+deb12u6
 
 Package: libext2fs2
 Status: install ok installed
