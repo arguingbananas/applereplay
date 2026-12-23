@@ -139,7 +139,7 @@ check "the kernel pin check is quiet while Debian's newest kernel is known to be
 # total-replay.hdv, mkimage.sh warns about other boot files.
 # The copies run with the build settings unset, whatever the caller exported.
 check "tools/totalreplay-releases is a list of checksums and versions, with the release in assets.sha256" sh -c "
-    ! grep -vE '^(#.*|[0-9a-f]{64}  [0-9][0-9.]*)\$' '$PROJECT/tools/totalreplay-releases' &&
+    ! grep -vE '^(#.*|[0-9a-f]{64}  [0-9][0-9.]*( [0-9][0-9.]*)?)\$' '$PROJECT/tools/totalreplay-releases' &&
     [ -z \"\$(grep -v '^#' '$PROJECT/tools/totalreplay-releases' | cut -d' ' -f1 | sort | uniq -d)\" ] &&
     grep -q \"^\$(sed -n 's/  assets.total-replay.hdv\$//p' '$PROJECT/assets.sha256')  \" '$PROJECT/tools/totalreplay-releases'"
 check "assets.sha256 names the four files the build takes from assets/" sh -c "

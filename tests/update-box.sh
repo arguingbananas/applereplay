@@ -311,7 +311,8 @@ overlay_apply_failure_shows() {
 }
 totalreplay_failure_restarts_kiosk() {
     echo disk > "$KS/new.hdv"
-    rc=0; TOTALREPLAY_HDV=$KS/new.hdv ALLOW_OTHER_ASSET=1 kfake2 totalreplay fake-box > "$KS/out.txt" 2>&1 || rc=$?
+    echo "$(sha256sum < "$KS/new.hdv" | cut -d' ' -f1)  99.0" > "$KS/releases"
+    rc=0; TOTALREPLAY_HDV=$KS/new.hdv UPDATE_BOX_RELEASES=$KS/releases kfake2 totalreplay fake-box > "$KS/out.txt" 2>&1 || rc=$?
     [ $rc != 0 ] && [ "$(tr '\n' ' ' < "$KS/box2/kiosk" 2>/dev/null)" = "stop start " ] ||
         { echo "exit $rc, kiosk: $(tr '\n' ' ' < "$KS/box2/kiosk" 2>/dev/null)"; cat "$KS/out.txt"; return 1; }
 }
