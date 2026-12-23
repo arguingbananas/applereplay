@@ -845,7 +845,19 @@ case "\$*" in
 *drop_caches*) sha256sum < "\$S/written" ;;
 *) c=\$(echo "\$*" | sed -e "s#/var/lib/applereplay#\$S/var#g" -e "s#/dev/shm/update-box-system#\$S/tmp/u#g" \\
         -e "s#/boot/atv#\$S/boot#g" -e 's/sudo //g')
-   case "\$c" in *'update-box-kernel install'*) [ -z "\${SYS_FAIL_MV:-}" ] || export FAIL_MV="\$SYS_FAIL_MV" ;; esac
+   # SYS_INSTALL_EXIT: the install runs, then this is its exit status (255 a
+   # lost connection, 2 an unmount that failed); SYS_STATE_FAIL: no answer
+   # once the install has run.
+   case "\$c" in
+   *'update-box-kernel install'*)
+       [ -z "\${SYS_FAIL_MV:-}" ] || export FAIL_MV="\$SYS_FAIL_MV"
+       if [ -n "\${SYS_INSTALL_EXIT:-}" ]; then
+           PATH=$KS/bin:\$S/bin:\$PATH BOOT=\$S/boot MOUNT=0 sh -c "\$c"
+           : > "\$S/installed"
+           exit "\$SYS_INSTALL_EXIT"
+       fi ;;
+   *'update-box-kernel state'*) [ -z "\${SYS_STATE_FAIL:-}" ] || [ ! -e "\$S/installed" ] || exit 255 ;;
+   esac
    PATH=$KS/bin:\$S/bin:\$PATH BOOT=\$S/boot MOUNT=0 sh -c "\$c" ;;
 esac
 EOF
@@ -892,3 +904,49 @@ system_install_half_done() {
     [ ! -e "$SY/var/system-b" ] || { echo "system B recorded:"; cat "$SY/log"; return 1; }
 }
 check "update-box system: boot files left half updated are put back by update-box (or it says don't reboot, use boot-recover), never an impossible --rollback" system_install_half_done
+system_judged_by_state() {
+    # The copy fails before anything live changes, and the unmount at the end
+    # fails too (exit 2): the older update's .prev pair (B, older-kernel) must
+    # not be made live.
+    sys_setup && ! FAIL_CP=mach_kernel.new SYS_INSTALL_EXIT=2 sys_run && grep -q "keeps booting system a" "$SY/log" &&
+        [ "$(cat "$SY/boot/mach_kernel")" = old-kernel ] && grep -q aaaa "$SY/boot/com.apple.Boot.plist" ||
+        { echo "an older .prev pair was made live:"; cat "$SY/log"; return 1; }
+    # Everything went in, but the unmount failed (exit 2): that's a success.
+    sys_setup && SYS_INSTALL_EXIT=2 sys_run && [ "$(cat "$SY/running")" = bbbb ] &&
+        [ "$(cat "$SY/boot/mach_kernel")" = new-kernel ] && grep -q 'image made new' "$SY/var/system-b" ||
+        { echo "a complete install taken for a failure:"; cat "$SY/log"; return 1; }
+}
+check "update-box system: a failed install is judged by the boot partition, not exit 2 (a failed unmount): no older .prev pair made live, a complete one kept" system_judged_by_state
+system_connection_lost() {
+    # The connection drops as the install ends (255) and the box doesn't
+    # answer: don't reboot, run it again; not "couldn't record", no record.
+    sys_setup && ! SYS_INSTALL_EXIT=255 SYS_STATE_FAIL=1 sys_run && grep -q 'lost touch' "$SY/log" &&
+        grep -q "Don't reboot" "$SY/log" && ! grep -q "couldn't record" "$SY/log" && [ ! -e "$SY/var/system-b" ] &&
+        [ "$(cat "$SY/running")" = aaaa ] || { cat "$SY/log"; return 1; }
+    # Run again: system A's boot files back first (B's were live), then the update.
+    sys_run && grep -q "putting system a's boot files back first" "$SY/log" && [ "$(cat "$SY/running")" = bbbb ] &&
+        [ "$(cat "$SY/boot/mach_kernel")" = new-kernel ] && [ "$(cat "$SY/boot/mach_kernel.prev")" = old-kernel ] &&
+        grep -q aaaa "$SY/boot/com.apple.Boot.plist.prev" || { echo "the second run:"; cat "$SY/log"; return 1; }
+}
+check "update-box system: a connection lost during the install says don't reboot, run it again, and the second run puts system A's pair back first" system_connection_lost
+sys_cut_off() {  # the state a power cut leaves halfway through a swap from A
+    sys_setup && rm -f "$SY/var/system-b" &&
+        cp "$SY/boot/mach_kernel" "$SY/boot/mach_kernel.prev" &&
+        cp "$SY/boot/com.apple.Boot.plist" "$SY/boot/com.apple.Boot.plist.prev" &&
+        echo new-kernel > "$SY/boot/mach_kernel" && : > "$SY/boot/update-box-kernel.swap"
+}
+system_cut_off() {
+    # system: the cut-off swap undone first, then the update goes ahead.
+    sys_cut_off && sys_run && grep -q 'cut off halfway' "$SY/log" && [ "$(cat "$SY/running")" = bbbb ] &&
+        [ "$(cat "$SY/boot/mach_kernel")" = new-kernel ] && [ "$(cat "$SY/boot/mach_kernel.prev")" = old-kernel ] &&
+        [ ! -e "$SY/boot/update-box-kernel.swap" ] || { cat "$SY/log"; ls "$SY/boot"; return 1; }
+    # --check only says so.
+    sys_cut_off && sys_run --check && grep -q 'cut off halfway' "$SY/log" && [ -e "$SY/boot/update-box-kernel.swap" ] ||
+        { echo "--check:"; cat "$SY/log"; return 1; }
+    # --rollback: system A's pair back (there is no system B to go to).
+    sys_cut_off && ! sys_run --rollback && grep -q 'cut off halfway' "$SY/log" &&
+        [ "$(cat "$SY/boot/mach_kernel")" = old-kernel ] && grep -q aaaa "$SY/boot/com.apple.Boot.plist" &&
+        [ ! -e "$SY/boot/update-box-kernel.swap" ] && [ "$(cat "$SY/running")" = aaaa ] ||
+        { echo "--rollback:"; cat "$SY/log"; ls "$SY/boot"; return 1; }
+}
+check "update-box system: a swap cut off with its marker is undone by system (then the update) and by system --rollback; --check only reports it" system_cut_off

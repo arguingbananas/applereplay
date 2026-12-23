@@ -79,10 +79,13 @@ tools/update-box system --rollback  # boot the previous system again
   the box came back on the new partition, read-only, with linapple running.
   A record on the data partition (`/var/lib/applereplay/system-a`, `-b`) says
   which partition holds a complete system: it is deleted before a partition
-  is written and made again once it reads back right, so a rollback never
-  boots a half-written one.
+  is written and made again once it reads back right and its boot files are
+  in place, so a rollback never boots a half-written one.
 - **When it goes wrong.** A failed write or check changes nothing the box
-  boots. A box that doesn't come back from the new system needs its stick in
+  boots. An update cut off while the boot files were being swapped (a lost
+  connection, a power cut) is judged by what the boot partition holds, not by
+  the error alone: don't reboot, and run the same command again (or
+  `--rollback`), which first puts the running system's boot files back. A box that doesn't come back from the new system needs its stick in
   the build host: `tools/boot-recover /dev/sdX` puts the `.prev` pair back, so
   it boots the previous system. The data partition is shared, so the saves are
   there either way. (boot.efi reads one `mach_kernel` and has no way to try
