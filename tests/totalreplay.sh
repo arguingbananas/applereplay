@@ -145,19 +145,19 @@ mkbox() {  # mkbox NAME DISK: a box, and an out/ with the old release kept
     cp "$2" "$T/$1/var/games/apple2/total-replay.hdv"
     cp -p "$T/old.hdv" "$T/$1/out/totalreplay/$old.hdv" && touch -d 2026-01-01 "$T/$1/out/totalreplay/$old.hdv"
     printf 'KERNEL=x\nTOTALREPLAY_SHA256=%s\n' "$old" > "$T/$1/etc/applereplay-release"
+    { cat "$PROJECT/tools/totalreplay-releases"; echo "$next  99.0"; } > "$T/$1/releases"
 }
-# NEW_RELEASE=1: DISK is a release tools/totalreplay-releases doesn't list
-# (next.hdv, made up here).
+# The releases listed are the repo's and next.hdv, made up here.
 ub() {  # ub BOX DISK ARGS: update-box totalreplay, DISK the one to put on
     ub_box=$T/$1 ub_disk=$2; shift 2
-    BOX=$ub_box UPDATE_BOX_SSH=$T/ssh UPDATE_BOX_OUT=$ub_box/out UPDATE_BOX_POLL=0.05 TOTALREPLAY_HDV=$ub_disk ALLOW_OTHER_ASSET=${NEW_RELEASE:-0} \
+    BOX=$ub_box UPDATE_BOX_SSH=$T/ssh UPDATE_BOX_OUT=$ub_box/out UPDATE_BOX_POLL=0.05 TOTALREPLAY_HDV=$ub_disk UPDATE_BOX_RELEASES=$ub_box/releases \
         "$PROJECT/tools/update-box" totalreplay "$@" fake > "$ub_box/log" 2>&1
 }
 one_block() { { head -c -512 "$1"; head -c 512 /dev/zero | tr '\0' U; } > "$2"; }  # one_block DISK OUT: a save's worth changed
 has_save() { "$P" "$1" cat /TOTAL.REPLAY/X/SAND.DIR/LEVEL.CHANGES | cmp -s - "$T/b"; }
 "$P" "$T/box.hdv" cat /TOTAL.REPLAY/X/SAND.DIR/LEVEL.CHANGES > "$T/b"
 rel=etc/applereplay-release prev=usr/local/lib/totalreplay/previous-totalreplay
-next_release() { (export NEW_RELEASE=1; ub "$1" "$T/next.hdv" ${2:+"$2"}); }
+next_release() { ub "$1" "$T/next.hdv" ${2:+"$2"}; }
 run_update() {
     mkbox up "$T/box.hdv"
     d=$T/up disk=$T/up/var/games/apple2/total-replay.hdv
@@ -209,7 +209,7 @@ point_release() {
     mkbox pt "$T/new.hdv"
     n=$(tr_sum "$T/new.hdv")
     cp "$T/new.hdv" "$T/pt/out/totalreplay/$n.hdv"
-    echo "$n  x.0.1" > "$T/pt/out/totalreplay/releases"
+    echo "$n  6.1.1 6.1" >> "$T/pt/releases"
     sed -i "s/^TOTALREPLAY_SHA256=.*/TOTALREPLAY_SHA256=$n/" "$T/pt/$rel"
     ub pt "$T/new.hdv" --check && grep -q 'up to date' "$T/pt/log" || { cat "$T/pt/log"; return 1; }
     # Its saves only: the file the point release changed isn't one.
@@ -226,14 +226,42 @@ no_release() {
     mkbox no "$T/next.hdv"
     one_block "$T/next.hdv" "$T/next-saved.hdv"
     for a in --check ''; do
-        ! ub no "$T/next-saved.hdv" ${a:+"$a"} && grep -q 'copy the untouched disk of the release it came from' "$T/no/log" &&
+        ! ub no "$T/next-saved.hdv" ${a:+"$a"} && grep -q 'first copy the untouched disk of its release' "$T/no/log" &&
             [ "$(ls "$T/no/out/totalreplay")" = "$old.hdv" ] && [ ! -e "$T/no/systemctl" ] || { cat "$T/no/log"; ls "$T/no/out/totalreplay"; return 1; }
     done
     cp "$T/next.hdv" "$T/no/out/totalreplay/Total.Replay.hdv"
-    echo "$next  x.1" > "$T/no/out/totalreplay/releases"
     ub no "$T/next-saved.hdv" && grep -qx "TOTALREPLAY_SHA256=$next" "$T/no/$rel" || { cat "$T/no/log"; return 1; }
 }
 check "a saved disk whose release isn't here is refused, and not kept as a release" no_release
+# A disk 60 blocks from the one release here, which has a twin that isn't:
+# it could be the twin's, so refused; a few blocks away, it's surely ours.
+twin_missing() {
+    mkbox tw "$T/old.hdv"
+    sed -i "s/^$old .*/$old  6.1 6.1.1/" "$T/tw/releases"
+    echo "$(echo twin | sha256sum | cut -d' ' -f1)  6.1.1 6.1" >> "$T/tw/releases"
+    { head -c -30720 "$T/old.hdv"; head -c 30720 /dev/zero | tr '\0' U; } > "$T/far.hdv"
+    ! ub tw "$T/far.hdv" --check && grep -q 'for 6.0 or 6.0.1, both' "$T/tw/log" &&
+        ub tw "$T/box.hdv" --check || { cat "$T/tw/log"; return 1; }
+}
+check "a saved disk that could be another, similar release's is refused" twin_missing
+# A disk that can't be kept (a full disk) stops the update before the box.
+keep_fails() {
+    mkbox kf "$T/box.hdv"
+    printf '#!/bin/sh\ncase "$*" in *.tmp) exit 1 ;; esac\nexec /bin/cp "$@"\n' > "$T/kf/cp" && chmod +x "$T/kf/cp"
+    ! (PATH=$T/kf:$PATH; next_release kf) && grep -q "couldn't keep the release" "$T/kf/log" &&
+        [ ! -e "$T/kf/systemctl" ] && cmp -s "$T/kf/var/games/apple2/total-replay.hdv" "$T/box.hdv" || { cat "$T/kf/log"; return 1; }
+}
+check "a release that can't be kept stops the update before it touches the box" keep_fails
+# assets/'s disk, unlisted (new, or a damaged download) and like a release
+# that is here: not taken for that one with saves on it.
+assets_unlisted() {
+    mkbox as "$T/new.hdv"
+    n=$(tr_sum "$T/new.hdv")
+    cp "$T/new.hdv" "$T/as/out/totalreplay/$n.hdv"
+    echo "$n  99.1" > "$T/as/releases"
+    ! ub as "" --check && grep -q 'neither a release in tools/totalreplay-releases' "$T/as/log" || { cat "$T/as/log"; return 1; }
+}
+check "a disk in assets/ that isn't a listed release is refused" assets_unlisted
 # A box on a listed release that isn't here isn't guessed at from its disk.
 missing_old() {
     mkbox mo "$T/box.hdv"
