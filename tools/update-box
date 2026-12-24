@@ -896,6 +896,13 @@ kernel() {
     [ -z "$check_only" ] || { echo "  -> tools/update-box kernel (reboots the box)"; return 0; }
 
     upload_kernel_tool
+    # Before release-keep: after a rollback that was cut off, the lines it has
+    # still to put back are the ones kept.
+    case $(box "sudo $K state" | sed -n 's/^marker //p') in
+    no) ;;
+    '') die "couldn't read the state of $host's boot partition; nothing was changed" ;;
+    *) die "an earlier update or rollback of $host's boot files didn't finish: run tools/update-box kernel --rollback first" ;;
+    esac
     if [ "$modules" != "$kdeb" ]; then
         echo "Installing linux-image-$kver $kdeb on the box (its hold lifted for this, then put back)..."
         box "sudo $K modules $kver $kdeb" ||
@@ -949,7 +956,7 @@ system_what() { echo "image made $(echo "$1" | val IMAGE_MADE), built $(echo "$1
 # lines run the command: one that arrives cut short does nothing.)
 system_tool() { box "sudo sh -s $1" < "$TOOLS/update-box-kernel"; }
 # system_state: the boot partition's state (update-box-kernel state) in
-# st_marker, st_mk, st_pl, st_root, st_prev; fails when the box didn't give it
+# st_marker, st_mk, st_pl, st_root, st_prev_mk, st_prev; fails when the box didn't give it
 # all (it stopped answering, say).
 system_state() {
     st=$(system_tool state) || true
@@ -958,6 +965,7 @@ system_state() {
     st_mk=$(echo "$st" | sed -n 's/^mach_kernel //p')
     st_pl=$(echo "$st" | sed -n 's/^plist //p')
     st_root=$(echo "$st" | sed -n 's/^root //p')
+    st_prev_mk=$(echo "$st" | sed -n 's/^prev-mach_kernel //p')
     st_prev=$(echo "$st" | sed -n 's/^prev-root //p')
 }
 system_lost() {
@@ -995,7 +1003,23 @@ system_recover() {
         "$to":*) why="system $other's boot files are in place, but the update that put them there didn't finish" ;;
         *) die "$host's boot flags name partition ${st_root:-?}, and it runs $run: don't reboot it; shut it down (sudo poweroff), put its stick in this computer and run tools/boot-recover" ;;
         esac ;;
-    *) why="an earlier update of the boot files was cut off halfway" ;;
+    *)
+        why="an earlier update of the boot files was cut off halfway"
+        if [ "$st_root:$st_prev" = "$run:$to" ]; then
+            # Power lost once both files were in: the box has booted the new
+            # system since, and .prev is system $other's whole pair. If the new
+            # mach_kernel is there too (not the .prev one still: the partition
+            # doesn't keep renames in order), the live pair is whole.
+            if [ -n "$rollback_overlay" ]; then rolling_back=swap; return 0; fi
+            [ "$st_mk" != "$st_prev_mk" ] || {
+                why="the update to system $slot was cut off, and its mach_kernel may not have gone in: tools/update-box system --rollback goes back to system $other, then update again"
+                [ -z "$check_only" ] || { echo "     $why"; return 0; }
+                die "$why"
+            }
+            [ -z "$check_only" ] || return 0
+            system_tool settle || die "couldn't finish the update to system $slot on $host: run this again"
+            return 0
+        fi ;;
     esac
     if [ -n "$rolling_back" ]; then
         [ -z "$rollback_overlay" ] || return 0

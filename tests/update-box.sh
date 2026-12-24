@@ -324,6 +324,41 @@ kernel_reboot_old_boot_never_counts() {
 check "update-box waits for a new boot after rebooting, not the old system still answering" kernel_reboot_waits_for_new_boot
 check "update-box gives up at its deadline when the box answers only from the old boot" kernel_reboot_old_boot_never_counts
 
+# Debian's update-box kernel after a rollback that was cut off: it stops before
+# release-keep, whose kept lines that rollback has still to put back.
+kernel_after_cut_rollback() {
+    d=$KS/kernel-cut
+    mkdir -p "$d/bin" "$d/out/boot" "$d/rel/etc" && : > "$d/calls" || return 1
+    printf 'KERNEL=6.1.0-99-686-pae\nKERNEL_DEBIAN=6.1.999-1\n' > "$d/rel/etc/applereplay-release"
+    tar -C "$d/rel" -cf "$d/out/rootfs.tar" ./etc/applereplay-release
+    : > "$d/out/boot/vmlinuz"; : > "$d/out/boot/initrd"
+    touch -d '1 hour ago' "$d/out/rootfs.tar" "$d/out/boot/vmlinuz" "$d/out/boot/initrd"
+    echo new > "$d/out/mach_kernel"; echo 'root=PARTUUID=cccc ro' > "$d/out/com.apple.Boot.plist"
+    printf '#!/bin/sh\necho "Linux version 6.1.0-99-686-pae x"\n' > "$d/bin/file"
+    cat > "$d/ssh" <<EOF
+#!/bin/sh
+shift
+cat > /dev/null
+echo "\$*" >> "$d/calls"
+case "\$*" in
+*'findmnt -no PARTUUID'*) echo cccc ;;
+*'sha256sum < /boot/atv'*) echo x | sha256sum | cut -d' ' -f1; echo y | sha256sum | cut -d' ' -f1 ;;
+*dpkg-query*) echo 6.1.999-1 ;;
+*'update-box-kernel state') printf 'marker %s\nend\n' "\$STATE_MARKER" ;;
+*'update-box-kernel install'*) exit 1 ;;
+esac
+EOF
+    chmod +x "$d/ssh" "$d/bin/file"
+    for m in rollback "done" install; do
+        ! STATE_MARKER=$m PATH=$d/bin:$PATH UPDATE_BOX_SSH=$d/ssh UPDATE_BOX_OUT=$d/out "$U" kernel fake-box < /dev/null > "$d/log" 2>&1 &&
+            grep -q "run tools/update-box kernel --rollback first" "$d/log" && ! grep -q release-keep "$d/calls" || { echo "$m:"; cat "$d/log" "$d/calls"; return 1; }
+    done
+    # With nothing left over it goes on (to this fake box's failing install).
+    ! STATE_MARKER=no PATH=$d/bin:$PATH UPDATE_BOX_SSH=$d/ssh UPDATE_BOX_OUT=$d/out "$U" kernel fake-box < /dev/null > "$d/log" 2>&1 &&
+        grep -q release-keep "$d/calls" && grep -q 'keeps booting what it had' "$d/log" || { cat "$d/log"; return 1; }
+}
+check "update-box kernel stops at a cut-off update or rollback before it replaces the kept kernel lines" kernel_after_cut_rollback
+
 # update-box kernel's checks of out/ before it touches the box: a clear
 # message for each way the build can be missing or out of order.
 kout() {  # kout: a fake out/ with a consistent build, mach_kernel made last
@@ -922,7 +957,8 @@ case "\$*" in
         -e "s#/boot/atv#\$S/boot#g" -e 's/sudo //g')
    # SYS_INSTALL_EXIT: the install runs, then this is its exit status (255 a
    # lost connection, 2 an unmount that failed); SYS_STATE_FAIL: no answer
-   # once the install has run; SYS_INSTALL_LOST: the connection is lost at
+   # once the install has run; SYS_CUT_DOWN: nor once SYS_CUT has cut a
+   # command off; SYS_INSTALL_LOST: the connection is lost at
    # once, and the install carries on, slowly; SYS_CUT: that command cut off at
    # its CUT_AT-th file operation.
    case "\$c" in
@@ -933,7 +969,9 @@ case "\$*" in
            : > "\$S/installed"
            exit "\$SYS_INSTALL_EXIT"
        fi ;;
-   'sh -s state') [ -z "\${SYS_STATE_FAIL:-}" ] || [ ! -e "\$S/installed" ] || exit 255 ;;
+   'sh -s state')
+       [ -z "\${SYS_CUT_DOWN:-}" ] || [ "\$(cat "\$CUT_COUNT")" != "\$CUT_AT" ] || exit 255
+       [ -z "\${SYS_STATE_FAIL:-}" ] || [ ! -e "\$S/installed" ] || exit 255 ;;
    esac
    export LOCK=\$S/lock
    case "\$c" in
@@ -1092,6 +1130,40 @@ system_rollback_cut_anywhere() {
     echo "never finished"; return 1
 }
 check "update-box system --rollback cut off at any step: a second one finishes it, also after a reboot, and system doesn't build on it" system_rollback_cut_anywhere
+system_install_cut_anywhere() {
+    # An update from A cut off by a power cut at each step of its install; the
+    # box then boots what the flags name. Both system and --rollback go on from
+    # there, with no stick pulled, and no mixed pair is kept as .prev.
+    i=0
+    while i=$((i + 1)); [ $i -lt 40 ]; do
+        for next in --rollback system; do
+            sys_setup && echo 0 > "$SY/count" || return 1
+            # (The connection goes with the box: no answer afterwards.)
+            if SYS_CUT=install CUT_AT=$i CUT_COUNT=$SY/count SYS_CUT_DOWN=1 sys_run; then return 0; fi
+            left=$(ls "$SY/boot")
+            sed 's/.*PARTUUID=\([^ ]*\).*/\1/' "$SY/boot/com.apple.Boot.plist" > "$SY/running"
+            at=$(cat "$SY/running")
+            case $next:$at in
+            --rollback:bbbb) sys_run --check && sys_run --rollback && sys_on_a ;;
+            --rollback:*) ! sys_run --rollback && sys_on_a ;;
+            system:bbbb) sys_run && [ "$(cat "$SY/boot/mach_kernel" "$SY/boot/mach_kernel.prev" | uniq)" = new-kernel ] &&
+                [ "$(cat "$SY/running")" = aaaa ] && grep -q bbbb "$SY/boot/com.apple.Boot.plist.prev" ;;
+            system:*) sys_run && [ "$(cat "$SY/running")" = bbbb ] && sys_pairs ;;
+            esac && [ ! -e "$SY/boot/update-box-kernel.swap" ] && ! grep -q 'boot-recover' "$SY/log" ||
+                { echo "$next on $at after an install cut at step $i, which left:"; echo "$left"; echo "log:"; cat "$SY/log"; return 1; }
+        done
+    done
+    echo "never finished"; return 1
+}
+check "update-box system cut off by a power cut at any step of its install: system and --rollback go on from there" system_install_cut_anywhere
+system_new_kernel_lost() {
+    # The same, but the partition kept the flags' rename and lost the
+    # mach_kernel's: not taken for system B's pair; --rollback goes back.
+    sys_setup && sys_run && : > "$SY/boot/update-box-kernel.swap" && cp "$SY/boot/mach_kernel.prev" "$SY/boot/mach_kernel" &&
+        ! sys_run && grep -q 'its mach_kernel may not have gone in' "$SY/log" && sys_run --check &&
+        sys_run --rollback && sys_on_a || { cat "$SY/log"; return 1; }
+}
+check "update-box system: a cut-off update whose mach_kernel didn't go in isn't built on; --rollback goes back" system_new_kernel_lost
 sys_files() { find "$SY/boot" "$SY/tmp" "$SY/var" -type d | sort; find "$SY/boot" "$SY/tmp" "$SY/var" -type f -exec sha256sum {} + | sort; }
 system_check_reads_only() {
     # --check and status leave the box as it is, a running update's files too.

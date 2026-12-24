@@ -9,11 +9,15 @@
 #   update-box-kernel rollback   the .prev files back in place (and deleted)
 #   update-box-kernel has-prev   exit 0 when rollback has something to do: both
 #                         .prev files are there, or a rollback needs finishing
+#   update-box-kernel settle     the marker of a cut-off install deleted, for a
+#                         caller that knows the live pair is whole (the box
+#                         has booted from it)
 #   update-box-kernel state      what the boot partition holds, one line each:
 #                         marker no|install|rollback|done, mach_kernel
 #                         SHA256, plist SHA256, root PARTUUID (the live
-#                         flags'), prev-root PARTUUID (the .prev flags', or
-#                         none unless both .prev files are there), then end.
+#                         flags'), prev-mach_kernel SHA256 and prev-root
+#                         PARTUUID (the .prev pair's, or none unless both
+#                         files are there), then end.
 #                         The caller goes by the lines, not the exit status
 #                         (an unmount that fails afterwards makes that 2). It
 #                         changes nothing.
@@ -145,8 +149,6 @@ has_prev() { [ "$(marker)" = "done" ] || both_prev; }
 
 install_new() {
     dir=$1 want_mk=$2 want_pl=$3
-    # A rollback that only had its .prev files left to delete: finish it.
-    [ "$(marker)" != "done" ] || rolled_back || fail "couldn't finish an earlier rollback; nothing live was changed"
     [ "$(marker)" = no ] ||
         fail "an earlier update or rollback of $BOOT didn't finish (it has $MARK): run tools/update-box kernel --rollback first (on the Buildroot system, tools/update-box system does it)"
     for f in $FILES; do
@@ -214,6 +216,12 @@ rolled_back() {
     sync
 }
 
+settle() {
+    [ "$(marker)" = install ] || fail "no cut-off install to settle in $BOOT"
+    rm -f "${BOOT:?}/$MARK"
+    sync
+}
+
 state() {
     root() { if [ -f "$1" ]; then sed -n 's/.*root=PARTUUID=\([^ <]*\).*/\1/p' "$1" | head -n1; fi; }
     hash() { if [ -f "$1" ]; then sum "$1"; else echo none; fi; }
@@ -221,8 +229,9 @@ state() {
     echo "mach_kernel $(hash "$BOOT/mach_kernel")"
     echo "plist $(hash "$BOOT/com.apple.Boot.plist")"
     echo "root $(root "$BOOT/com.apple.Boot.plist")"
-    p=
-    if both_prev; then p=$(root "$BOOT/com.apple.Boot.plist.prev"); fi
+    p='' pm=none
+    if both_prev; then p=$(root "$BOOT/com.apple.Boot.plist.prev") pm=$(hash "$BOOT/mach_kernel.prev"); fi
+    echo "prev-mach_kernel $pm"
     echo "prev-root ${p:-none}"
     echo end
 }
@@ -292,12 +301,13 @@ release_restore() {
     rmdir "$(dirname "$KEPT")" 2>/dev/null || true
 }
 
-usage="usage: update-box-kernel install DIR MK_SHA256 PL_SHA256 | rollback | has-prev | state | modules KVER DEBIAN_VERSION | release-keep | release-set KVER DEBIAN_VERSION NOTE | release-restore | release-merge SAVED REGEX"
+usage="usage: update-box-kernel install DIR MK_SHA256 PL_SHA256 | rollback | has-prev | state | settle | modules KVER DEBIAN_VERSION | release-keep | release-set KVER DEBIAN_VERSION NOTE | release-restore | release-merge SAVED REGEX"
 case ${1:-}:$# in
 install:4) writes=1; boot_open; install_new "$2" "$3" "$4" ;;
 rollback:1) writes=1; boot_open; rollback ;;
 has-prev:1) boot_open; has_prev ;;
 state:1) boot_open; state ;;
+settle:1) writes=1; boot_open; settle ;;
 modules:3) modules "$2" "$3" ;;
 release-keep:1) release_keep ;;
 release-set:4) release_set "$2" "$3" "$4" ;;
