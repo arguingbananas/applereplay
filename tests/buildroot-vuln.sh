@@ -227,6 +227,13 @@ check "no readable versions: Debian's tracker decides, open or fixed in a newer 
     grep -q "CVE-2026-3025\*\* .*not in Debian.s tracker" report-un.md && grep -q "CVE-2026-3026" report-un.md'
 printf 'CVE-2026-%s\n' "3001 expat" "3002 xlib_libXi" "3004 util-linux" "3012 glibc" "3014 glibc" "3021 dbus" "3023 dbus" "3025 dbus" "3026 expat" > expect-un
 check "and nothing else: fixed, rejected, analysed, patched, explained, another product" diff expect-un reported-un
+echo '[1]' > debian-odd.json; echo '{"dbus": {"CVE-2026-3021": ' > debian-cut.json
+check "data of an unknown shape, or cut short, is a failed check (exit 2), not something to act on (1)" sh -c '
+    for d in odd cut; do
+        st=0; "$1" --sbom sbom-un.json --nvd un --debian debian-$d.json --kernel-vulns kv --ignore ignore-un --kernel-sources sources \
+            --kernel-releases releases-same.json --buildroot-tags tags-same > /dev/null 2>&1 || st=$?
+        [ "$st" = 2 ] || { echo "$d: exit $st"; exit 1; }
+    done' sh "$V"
 mkdir -p empty
 check "an empty NVD mirror stops the check (exit 2), not a quiet pass" sh -c '
     st=0; "$1" --sbom sbom-un.json --nvd empty --debian debian-un.json --kernel-vulns kv --ignore ignore-un --kernel-sources sources \

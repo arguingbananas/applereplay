@@ -53,6 +53,7 @@ import re
 import shutil
 import subprocess
 import sys
+import traceback
 import urllib.request
 
 if sys.version_info < (3, 11):
@@ -592,8 +593,13 @@ def main():
         return record()
     try:
         return report(args)
-    except (CheckFailed, OSError, ValueError, KeyError) as e:
+    except (CheckFailed, OSError) as e:
         print("vuln-check: %s" % e, file=sys.stderr)
+        return 2
+    except Exception:  # a download cut short, a record of an unknown shape:
+        # not Python's own exit status 1, which here means something to act on
+        traceback.print_exc()
+        print("vuln-check: the check itself failed", file=sys.stderr)
         return 2
 
 
