@@ -46,6 +46,23 @@ exec /bin/$c "\$@"
 EOF
     chmod +x "$KS/bin/$c"
 done
+# cut/: the same commands for a tool that is cut off (kill -9: a power cut, no
+# clean-up) at its CUT_AT-th file operation, counted in CUT_COUNT; and a sync
+# that takes SLOW seconds and touches no disk.
+mkdir -p "$KS/cut"
+for c in cp mv rm; do
+    cat > "$KS/cut/$c" <<EOF
+#!/bin/sh
+if [ -n "\${CUT_AT:-}" ]; then
+    n=\$((\$(cat "\$CUT_COUNT") + 1))
+    echo \$n > "\$CUT_COUNT"
+    [ \$n != "\$CUT_AT" ] || { kill -9 \$PPID; exit 1; }
+fi
+exec /bin/$c "\$@"
+EOF
+done
+printf '#!/bin/sh\nsleep "${SLOW:-0}"\n' > "$KS/cut/sync"
+chmod +x "$KS/cut/"*
 # kswap_setup: boot/ holds the old pair (and maybe an older .prev pair), new/ the new one
 kswap_setup() {
     rm -rf "${KS:?}/boot" "${KS:?}/new" && mkdir -p "$KS/boot" "$KS/new"
@@ -131,6 +148,64 @@ kernel_damaged_upload() {
     if kswap install "$KS/new" 0000 0000 2>"$KS/err"; then return 1; fi
     grep -q damaged "$KS/err" && kexpect "$OLD"
 }
+kcut() {  # kcut N ARGS...: the tool cut off at its Nth file operation
+    n=$1; shift
+    echo 0 > "$KS/count"
+    PATH=$KS/cut:$PATH CUT_AT=$n CUT_COUNT=$KS/count BOOT=$KS/boot MOUNT=0 "$KT" "$@" 2>/dev/null
+}
+klive() {  # the live pair is one, whole, unless the marker says otherwise
+    case "$([ -e "$KS/boot/update-box-kernel.swap" ] && echo marked):$(cat "$KS/boot/mach_kernel"):$(cat "$KS/boot/com.apple.Boot.plist")" in
+    marked:* | :old-kernel:old-flags | :new-kernel:new-flags) ;;
+    *) echo "a mixed pair with no marker: $(kstate)"; return 1 ;;
+    esac
+}
+kernel_install_cut_anywhere() {
+    i=0
+    while i=$((i + 1)); [ $i -lt 40 ]; do
+        kswap_setup
+        set -- "$KS/new" "$(sha256sum < "$KS/new/mach_kernel" | cut -d' ' -f1)" "$(sha256sum < "$KS/new/com.apple.Boot.plist" | cut -d' ' -f1)"
+        if kcut $i install "$@"; then kexpect "$NEW_PREV"; return; fi
+        klive || { echo "install cut at step $i"; return 1; }
+        # With the marker, rollback brings the old pair back; without, install works.
+        if [ -e "$KS/boot/update-box-kernel.swap" ]; then
+            kswap rollback && kexpect "$OLD" || { echo "rollback after an install cut at step $i"; return 1; }
+        elif [ "$(cat "$KS/boot/mach_kernel")" = old-kernel ]; then
+            kinstall && kexpect "$NEW_PREV" || { echo "install after one cut at step $i"; return 1; }
+        fi
+    done
+    echo "never finished"; return 1
+}
+kernel_rollback_cut_anywhere() {
+    i=0
+    while i=$((i + 1)); [ $i -lt 40 ]; do
+        kswap_setup && kinstall || return 1
+        if kcut $i rollback; then kexpect "$OLD"; return; fi
+        klive || { echo "rollback cut at step $i"; return 1; }
+        left=$(kstate)
+        # (Cut in the clean-up at its very end, there is nothing left to do.)
+        [ "$left" != "$OLD" ] || continue
+        kswap has-prev && kswap rollback && kexpect "$OLD" ||
+            { echo "a second rollback after one cut at step $i, which left: $left"; return 1; }
+    done
+    echo "never finished"; return 1
+}
+kernel_lock() {
+    # While another one works on the partition, state waits for it, and says
+    # nothing if that takes too long; and it leaves the other's files alone.
+    d=$SCRATCH/kernel-lock-$$
+    mkdir "$d" && kswap_setup && : > "$KS/boot/mach_kernel.new" || return 1
+    flock "$d/lock" sh -c ': > "$1/held"; sleep 1.5; : > "$1/finished"' sh "$d" &
+    while [ ! -e "$d/held" ]; do sleep 0.05; done
+    ! LOCK=$d/lock LOCK_WAIT=0 kswap state > "$KS/out" 2>"$KS/err" && [ ! -s "$KS/out" ] && grep -q 'another update-box-kernel' "$KS/err" ||
+        { echo "state didn't wait:"; cat "$KS/out" "$KS/err"; wait; return 1; }
+    LOCK=$d/lock LOCK_WAIT=30 kswap state > "$KS/out" && [ -e "$d/finished" ] && [ "$(tail -n1 "$KS/out")" = end ] ||
+        { echo "state after the wait:"; cat "$KS/out"; wait; return 1; }
+    wait
+    [ -e "$KS/boot/mach_kernel.new" ] || { echo "state deleted a file"; return 1; }
+}
+check "update-box-kernel install cut off at any step: never a mixed pair without the marker, and rollback or a new install works" kernel_install_cut_anywhere
+check "update-box-kernel rollback cut off at any step: the same, and a second rollback finishes it" kernel_rollback_cut_anywhere
+check "update-box-kernel: one at a time; state waits for a running install or rollback, and changes nothing" kernel_lock
 check "update-box-kernel installs a new pair and keeps the old one as .prev" kernel_install_ok
 check "update-box-kernel: a failed copy before the swap changes nothing live" kernel_install_fails_before_live
 check "update-box-kernel: a failure between the two renames puts the old pair back" kernel_install_fails_midway
@@ -847,18 +922,34 @@ case "\$*" in
         -e "s#/boot/atv#\$S/boot#g" -e 's/sudo //g')
    # SYS_INSTALL_EXIT: the install runs, then this is its exit status (255 a
    # lost connection, 2 an unmount that failed); SYS_STATE_FAIL: no answer
-   # once the install has run.
+   # once the install has run; SYS_INSTALL_LOST: the connection is lost at
+   # once, and the install carries on, slowly; SYS_CUT: that command cut off at
+   # its CUT_AT-th file operation.
    case "\$c" in
-   *'update-box-kernel install'*)
+   'sh -s install '*)
        [ -z "\${SYS_FAIL_MV:-}" ] || export FAIL_MV="\$SYS_FAIL_MV"
        if [ -n "\${SYS_INSTALL_EXIT:-}" ]; then
            PATH=$KS/bin:\$S/bin:\$PATH BOOT=\$S/boot MOUNT=0 sh -c "\$c"
            : > "\$S/installed"
            exit "\$SYS_INSTALL_EXIT"
        fi ;;
-   *'update-box-kernel state'*) [ -z "\${SYS_STATE_FAIL:-}" ] || [ ! -e "\$S/installed" ] || exit 255 ;;
+   'sh -s state') [ -z "\${SYS_STATE_FAIL:-}" ] || [ ! -e "\$S/installed" ] || exit 255 ;;
    esac
-   PATH=$KS/bin:\$S/bin:\$PATH BOOT=\$S/boot MOUNT=0 sh -c "\$c" ;;
+   export LOCK=\$S/lock
+   case "\$c" in
+   'sh -s install '*)
+       if [ -n "\${SYS_INSTALL_LOST:-}" ]; then
+           cat > "\$S/tool"
+           SLOW=0.2 PATH=$KS/cut:\$S/bin:\$PATH BOOT=\$S/boot MOUNT=0 sh -c "sh \$S/tool \${c#sh -s }" > /dev/null 2>&1 &
+           while [ ! -e "\$S/boot/mach_kernel.prev.new" ]; do sleep 0.02; done
+           exit 255
+       fi ;;
+   esac
+   with=$KS/bin
+   if [ -n "\${SYS_CUT:-}" ]; then
+       case "\$c" in "sh -s \$SYS_CUT"*) with=$KS/cut ;; esac
+   fi
+   PATH=\$with:\$S/bin:\$PATH BOOT=\$S/boot MOUNT=0 sh -c "\$c" ;;
 esac
 EOF
     chmod +x "$SY/ssh"
@@ -920,7 +1011,7 @@ check "update-box system: a failed install is judged by the boot partition, not 
 system_connection_lost() {
     # The connection drops as the install ends (255) and the box doesn't
     # answer: don't reboot, run it again; not "couldn't record", no record.
-    sys_setup && ! SYS_INSTALL_EXIT=255 SYS_STATE_FAIL=1 sys_run && grep -q 'lost touch' "$SY/log" &&
+    sys_setup && ! SYS_INSTALL_EXIT=255 SYS_STATE_FAIL=1 sys_run && grep -q 'no answer from' "$SY/log" &&
         grep -q "Don't reboot" "$SY/log" && ! grep -q "couldn't record" "$SY/log" && [ ! -e "$SY/var/system-b" ] &&
         [ "$(cat "$SY/running")" = aaaa ] || { cat "$SY/log"; return 1; }
     # Run again: system A's boot files back first (B's were live), then the update.
@@ -950,3 +1041,66 @@ system_cut_off() {
         { echo "--rollback:"; cat "$SY/log"; ls "$SY/boot"; return 1; }
 }
 check "update-box system: a swap cut off with its marker is undone by system (then the update) and by system --rollback; --check only reports it" system_cut_off
+system_install_goes_on() {
+    # The connection is lost while the install is still running on the box: it
+    # isn't judged, or rolled back, until it has finished. It went in.
+    sys_setup && SYS_INSTALL_LOST=1 sys_run && [ "$(cat "$SY/running")" = bbbb ] && grep -q 'image made new' "$SY/var/system-b" &&
+        [ "$(cat "$SY/boot/mach_kernel")" = new-kernel ] && [ "$(cat "$SY/boot/mach_kernel.prev")" = old-kernel ] || { cat "$SY/log"; ls "$SY/boot"; return 1; }
+}
+check "update-box system: a connection lost while the install goes on: it waits for the end before judging it" system_install_goes_on
+sys_pairs() {  # each pair on the boot partition is one system's (or marked)
+    for x in "" .prev; do
+        [ -f "$SY/boot/mach_kernel$x" ] && [ -f "$SY/boot/com.apple.Boot.plist$x" ] || continue
+        case "$(cat "$SY/boot/mach_kernel$x"):$(sed 's/.*PARTUUID=\([^ ]*\).*/\1/' "$SY/boot/com.apple.Boot.plist$x")" in
+        old-kernel:aaaa | new-kernel:bbbb) ;;
+        *) [ -z "$x" ] && [ -e "$SY/boot/update-box-kernel.swap" ] || { echo "a mixed pair (mach_kernel$x)"; ls "$SY/boot"; return 1; } ;;
+        esac
+    done
+}
+sys_on_a() {  # it runs A, with A's pair whole and nothing left to finish
+    [ "$(cat "$SY/running")" = aaaa ] && [ "$(cat "$SY/boot/mach_kernel")" = old-kernel ] && grep -q aaaa "$SY/boot/com.apple.Boot.plist" &&
+        [ ! -e "$SY/boot/update-box-kernel.swap" ]
+}
+system_rollback_cut_anywhere() {
+    # From B back to A, cut off at each step. Then: --rollback again; the same
+    # after the power cut's reboot; or system, which must not take a half
+    # rolled back pair for a system's.
+    i=0
+    while i=$((i + 1)); [ $i -lt 40 ]; do
+        for next in again reboot system; do
+            sys_setup && sys_run || { cat "$SY/log"; return 1; }
+            echo 0 > "$SY/count"
+            if SYS_CUT=rollback CUT_AT=$i CUT_COUNT=$SY/count sys_run --rollback; then sys_on_a; return; fi
+            sys_pairs && [ "$(cat "$SY/running")" = bbbb ] || { echo "cut at step $i:"; cat "$SY/log"; return 1; }
+            left=$(ls "$SY/boot"; cat "$SY/boot/update-box-kernel.swap" 2>/dev/null || true)
+            case $next in
+            again) sys_run --rollback && sys_on_a ;;
+            reboot) sed 's/.*PARTUUID=\([^ ]*\).*/\1/' "$SY/boot/com.apple.Boot.plist" > "$SY/running"
+                sys_run --rollback || grep -q 'nothing to roll back to' "$SY/log"
+                sys_on_a ;;
+            system) # An update onto A, B's whole pair kept; or it says what to do.
+                sys_run --check &&
+                    if sys_run; then
+                        [ "$(cat "$SY/boot/mach_kernel" "$SY/boot/mach_kernel.prev" | uniq)" = new-kernel ] &&
+                            grep -q aaaa "$SY/boot/com.apple.Boot.plist" && grep -q bbbb "$SY/boot/com.apple.Boot.plist.prev"
+                    else
+                        grep -q 'system --rollback finishes it' "$SY/log" && sys_pairs
+                    fi ;;
+            esac || { echo "$next after a rollback cut at step $i, which left:"; echo "$left"; echo "log:"; cat "$SY/log"; return 1; }
+        done
+    done
+    echo "never finished"; return 1
+}
+check "update-box system --rollback cut off at any step: a second one finishes it, also after a reboot, and system doesn't build on it" system_rollback_cut_anywhere
+sys_files() { find "$SY/boot" "$SY/tmp" "$SY/var" -type d | sort; find "$SY/boot" "$SY/tmp" "$SY/var" -type f -exec sha256sum {} + | sort; }
+system_check_reads_only() {
+    # --check and status leave the box as it is, a running update's files too.
+    for a in "system --check" status; do
+        sys_cut_off && : > "$SY/boot/mach_kernel.new" && mkdir -p "$SY/tmp/u/new" "$SY/tmp/u.other" && : > "$SY/tmp/u/new/mach_kernel" || return 1
+        before=$(sys_files)
+        # shellcheck disable=SC2086 # split on purpose
+        UPDATE_BOX_SSH=$SY/ssh UPDATE_BOX_OUT=$SY/out "$U" $a fake-box > "$SY/log" 2>&1 || { cat "$SY/log"; return 1; }
+        [ "$before" = "$(sys_files)" ] || { echo "$a changed:"; echo "$before"; echo "to:"; sys_files; return 1; }
+    done
+}
+check "update-box system --check and status change nothing on the box" system_check_reads_only

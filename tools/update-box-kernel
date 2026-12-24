@@ -7,13 +7,16 @@
 #                         ones, which are kept as mach_kernel.prev and
 #                         com.apple.Boot.plist.prev
 #   update-box-kernel rollback   the .prev files back in place (and deleted)
-#   update-box-kernel has-prev   exit 0 when both .prev files are there
+#   update-box-kernel has-prev   exit 0 when rollback has something to do: both
+#                         .prev files are there, or a rollback needs finishing
 #   update-box-kernel state      what the boot partition holds, one line each:
-#                         marker yes|no, mach_kernel SHA256, plist SHA256,
-#                         root PARTUUID (the live flags'), prev-root PARTUUID
-#                         (the .prev flags', or none), then end; the caller
-#                         goes by the lines, not the exit status (an unmount
-#                         that fails afterwards makes that 2)
+#                         marker no|install|rollback|done, mach_kernel
+#                         SHA256, plist SHA256, root PARTUUID (the live
+#                         flags'), prev-root PARTUUID (the .prev flags', or
+#                         none unless both .prev files are there), then end.
+#                         The caller goes by the lines, not the exit status
+#                         (an unmount that fails afterwards makes that 2). It
+#                         changes nothing.
 #   update-box-kernel modules KVER DEBIAN_VERSION
 #                         install linux-image-KVER at that version (the box's
 #                         kernel packages are held; this lifts the hold for
@@ -36,21 +39,28 @@
 # command and unmounted after unless MOUNT=0 or it was mounted already).
 # RELEASE, KEPT and MODULES (the release file, where release-keep keeps its
 # lines, /lib/modules) can be changed for tests.
+# LOCK: one of these commands at a time on the boot partition. A command whose
+# SSH connection was lost carries on, so the next one, state included, waits
+# for it (up to LOCK_WAIT seconds) instead of judging or changing a swap that
+# is still going on, or unmounting the partition under it. No lock with
+# MOUNT=0, unless LOCK is set.
 #
 # The order of the steps is what makes it safe:
 #   1. Every file the swap needs is written under a temporary name (*.new,
 #      *.prev.new) and synced; the hashes are checked. Nothing live has changed,
 #      so a failure here is undone by deleting the temporary files.
 #   2. The .prev files are renamed into place, then a marker file
-#      (update-box-kernel.swap) is written: from here on the .prev files are
-#      complete, and the marker says the live pair may not be.
+#      (update-box-kernel.swap, saying "install") is written: from here on the
+#      .prev files are complete, and the marker says the live pair may not be.
 #   3. The live files are renamed over, synced and their hashes checked. A
 #      failure puts the .prev files back the same way (copy, sync, rename).
 #   4. The marker is deleted.
 # install refuses to run while the marker is there (an update that was cut off,
 # by a power cut for instance): the live pair may be half new, and a .prev made
-# from it would not boot. rollback can always run again: it deletes the .prev
-# files and the marker only after the live files are checked.
+# from it would not boot. rollback is protected the same way: its marker says
+# "rollback" from before the first rename until the live files are checked,
+# then "done" while the .prev files are deleted, and is deleted last. So it can
+# always run again, wherever it was cut off, and finishes what it started.
 # Exit status: 0 done; 1 failed, nothing live changed (or put back as it was);
 # 2 failed and the live files may not be a pair (see the message).
 set -eu
@@ -62,21 +72,30 @@ MODULES=${MODULES:-/lib/modules}
 KLINES='^(KERNEL|KERNEL_DEBIAN|KERNEL_UPDATED)='
 FILES="mach_kernel com.apple.Boot.plist"
 MARK=update-box-kernel.swap
+if [ "$MOUNT" = 1 ]; then LOCK=${LOCK-/run/update-box-kernel.lock}; else LOCK=${LOCK-}; fi
 
 say() { echo "update-box-kernel: $*" >&2; }
 fail() { say "$*"; exit 1; }
 sum() { sha256sum < "$1" | cut -d' ' -f1; }
 
-# boot_open: the boot partition mounted (if need be) until the script ends;
-# temporary files from a failed swap are deleted on the way out.
-mounted_here=
+# boot_open: the lock taken and the boot partition mounted (if need be) until
+# the script ends. Temporary files from a failed swap are deleted on the way
+# out, but only by the commands that write (writes=1).
+mounted_here='' writes=''
 finish() {
     rc=$?
-    for f in $FILES; do rm -f "$BOOT/$f.new" "$BOOT/$f.prev.new"; done
+    if [ -n "$writes" ]; then
+        for f in $FILES "$MARK"; do rm -f "${BOOT:?}/$f.new" "${BOOT:?}/$f.prev.new"; done
+    fi
     if [ -n "$mounted_here" ]; then sync; umount "$BOOT" || rc=2; fi
     exit $rc
 }
 boot_open() {
+    if [ -n "$LOCK" ]; then
+        exec 9> "$LOCK" || fail "couldn't open $LOCK"
+        flock -w "${LOCK_WAIT:-120}" 9 ||
+            fail "another update-box-kernel has been working on $BOOT for ${LOCK_WAIT:-120} s; nothing was changed"
+    fi
     trap finish EXIT
     if [ "$MOUNT" = 1 ] && ! mountpoint -q "$BOOT"; then
         mount "$BOOT" || fail "couldn't mount $BOOT"
@@ -92,12 +111,26 @@ copy_checked() {
     [ "$(sum "$2")" = "$3" ] || { say "$2 isn't what was copied (disk full, or a bad stick?)"; return 1; }
 }
 
-# put_back: the .prev pair back in place of the live files (step 3 of rollback,
-# and the undo of a failed install). Returns non-zero if it didn't work.
-put_back() {
+# marker: no, install, rollback or done (an empty one, as up to 1.0.4, is an
+# install's). mark STAGE: written whole or not at all.
+marker() {
+    if [ ! -e "$BOOT/$MARK" ]; then echo no; return; fi
+    m=$(cat "$BOOT/$MARK")
+    echo "${m:-install}"
+}
+mark() {
+    echo "$1" > "$BOOT/$MARK.new" && sync && mv "$BOOT/$MARK.new" "$BOOT/$MARK" && sync
+}
+
+# prev_ready: copies of the .prev pair beside the live files, checked; nothing
+# live changes. put_back: those in place of the live files (step 3 of rollback,
+# and the undo of a failed install). Both return non-zero if it didn't work.
+prev_ready() {
     for f in $FILES; do
         copy_checked "$BOOT/$f.prev" "$BOOT/$f.new" "$(sum "$BOOT/$f.prev")" || return 1
     done
+}
+put_back() {
     for f in $FILES; do mv "$BOOT/$f.new" "$BOOT/$f" || return 1; done
     sync
     for f in $FILES; do
@@ -105,14 +138,17 @@ put_back() {
     done
 }
 
-has_prev() {
+both_prev() {
     for f in $FILES; do [ -f "$BOOT/$f.prev" ] || return 1; done
 }
+has_prev() { [ "$(marker)" = "done" ] || both_prev; }
 
 install_new() {
     dir=$1 want_mk=$2 want_pl=$3
-    [ ! -e "$BOOT/$MARK" ] ||
-        fail "an earlier update of $BOOT didn't finish (it has $MARK): run tools/update-box kernel --rollback first (on the Buildroot system, tools/update-box system does it)"
+    # A rollback that only had its .prev files left to delete: finish it.
+    [ "$(marker)" != "done" ] || rolled_back || fail "couldn't finish an earlier rollback; nothing live was changed"
+    [ "$(marker)" = no ] ||
+        fail "an earlier update or rollback of $BOOT didn't finish (it has $MARK): run tools/update-box kernel --rollback first (on the Buildroot system, tools/update-box system does it)"
     for f in $FILES; do
         [ -f "$BOOT/$f" ] || fail "no $BOOT/$f"
         [ -f "$dir/$f" ] || fail "no $dir/$f"
@@ -132,8 +168,7 @@ install_new() {
         mv "$BOOT/$f.prev.new" "$BOOT/$f.prev" || fail "couldn't keep a copy of $f; nothing live was changed"
     done
     sync
-    : > "$BOOT/$MARK" || fail "couldn't write $BOOT/$MARK; nothing live was changed"
-    sync
+    mark install || fail "couldn't write $BOOT/$MARK; nothing live was changed"
     # 3. The live pair.
     ok=1
     for f in $FILES; do mv "$BOOT/$f.new" "$BOOT/$f" || { ok=; break; }; done
@@ -144,7 +179,7 @@ install_new() {
         done
     fi
     if [ -z "$ok" ]; then
-        if put_back; then
+        if prev_ready && put_back; then
             rm -f "$BOOT/$MARK"; sync
             fail "the new files didn't go in; the previous ones are back in place"
         fi
@@ -159,24 +194,35 @@ install_new() {
 
 rollback() {
     has_prev || fail "no mach_kernel.prev and com.apple.Boot.plist.prev in $BOOT: nothing to roll back to"
-    if ! put_back; then
+    if [ "$(marker)" != "done" ] && ! { prev_ready && mark rollback && put_back && mark "done"; }; then
         say "putting the previous files back failed; the .prev files are still there."
         say "Don't reboot: fix the cause (space, the stick) and run the same command again."
         exit 2
     fi
-    rm -f "$BOOT/$MARK"
-    for f in $FILES; do rm -f "$BOOT/$f.prev"; done
+    rolled_back || {
+        say "the previous files are back, but the .prev ones couldn't be deleted: run the same command again."
+        exit 2
+    }
+}
+
+# rolled_back: the end of a rollback, once the live pair is in place, checked
+# and marked done: the .prev files go, then the marker.
+rolled_back() {
+    for f in $FILES; do rm -f "${BOOT:?}/$f.prev" || return 1; done
+    sync
+    rm -f "${BOOT:?}/$MARK" || return 1
     sync
 }
 
 state() {
     root() { if [ -f "$1" ]; then sed -n 's/.*root=PARTUUID=\([^ <]*\).*/\1/p' "$1" | head -n1; fi; }
     hash() { if [ -f "$1" ]; then sum "$1"; else echo none; fi; }
-    if [ -e "$BOOT/$MARK" ]; then echo "marker yes"; else echo "marker no"; fi
+    echo "marker $(marker)"
     echo "mach_kernel $(hash "$BOOT/mach_kernel")"
     echo "plist $(hash "$BOOT/com.apple.Boot.plist")"
     echo "root $(root "$BOOT/com.apple.Boot.plist")"
-    p=$(root "$BOOT/com.apple.Boot.plist.prev")
+    p=
+    if both_prev; then p=$(root "$BOOT/com.apple.Boot.plist.prev"); fi
     echo "prev-root ${p:-none}"
     echo end
 }
@@ -248,8 +294,8 @@ release_restore() {
 
 usage="usage: update-box-kernel install DIR MK_SHA256 PL_SHA256 | rollback | has-prev | state | modules KVER DEBIAN_VERSION | release-keep | release-set KVER DEBIAN_VERSION NOTE | release-restore | release-merge SAVED REGEX"
 case ${1:-}:$# in
-install:4) boot_open; install_new "$2" "$3" "$4" ;;
-rollback:1) boot_open; rollback ;;
+install:4) writes=1; boot_open; install_new "$2" "$3" "$4" ;;
+rollback:1) writes=1; boot_open; rollback ;;
 has-prev:1) boot_open; has_prev ;;
 state:1) boot_open; state ;;
 modules:3) modules "$2" "$3" ;;
