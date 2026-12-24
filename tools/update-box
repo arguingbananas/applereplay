@@ -956,7 +956,7 @@ system_what() { echo "image made $(echo "$1" | val IMAGE_MADE), built $(echo "$1
 # lines run the command: one that arrives cut short does nothing.)
 system_tool() { box "sudo sh -s $1" < "$TOOLS/update-box-kernel"; }
 # system_state: the boot partition's state (update-box-kernel state) in
-# st_marker, st_mk, st_pl, st_root, st_prev_mk, st_prev; fails when the box didn't give it
+# st_marker, st_mk, st_pl, st_root, st_prev, st_whole; fails when the box didn't give it
 # all (it stopped answering, say).
 system_state() {
     st=$(system_tool state) || true
@@ -965,7 +965,7 @@ system_state() {
     st_mk=$(echo "$st" | sed -n 's/^mach_kernel //p')
     st_pl=$(echo "$st" | sed -n 's/^plist //p')
     st_root=$(echo "$st" | sed -n 's/^root //p')
-    st_prev_mk=$(echo "$st" | sed -n 's/^prev-mach_kernel //p')
+    st_whole=$(echo "$st" | sed -n 's/^whole //p')
     st_prev=$(echo "$st" | sed -n 's/^prev-root //p')
 }
 system_lost() {
@@ -1007,12 +1007,12 @@ system_recover() {
         why="an earlier update of the boot files was cut off halfway"
         if [ "$st_root:$st_prev" = "$run:$to" ]; then
             # Power lost once both files were in: the box has booted the new
-            # system since, and .prev is system $other's whole pair. If the new
-            # mach_kernel is there too (not the .prev one still: the partition
-            # doesn't keep renames in order), the live pair is whole.
+            # system since, and .prev is system $other's whole pair. The new
+            # mach_kernel may still be missing (the partition doesn't keep
+            # renames in order): the marker has both files' hashes.
             if [ -n "$rollback_overlay" ]; then rolling_back=swap; return 0; fi
-            [ "$st_mk" != "$st_prev_mk" ] || {
-                why="the update to system $slot was cut off, and its mach_kernel may not have gone in: tools/update-box system --rollback goes back to system $other, then update again"
+            [ "$st_whole" = yes ] || {
+                why="the update to system $slot was cut off, and its mach_kernel didn't go in: tools/update-box system --rollback goes back to system $other, then update again"
                 [ -z "$check_only" ] || { echo "     $why"; return 0; }
                 die "$why"
             }
