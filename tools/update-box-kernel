@@ -9,15 +9,15 @@
 #   update-box-kernel rollback   the .prev files back in place (and deleted)
 #   update-box-kernel has-prev   exit 0 when rollback has something to do: both
 #                         .prev files are there, or a rollback needs finishing
-#   update-box-kernel settle     the marker of a cut-off install deleted, for a
-#                         caller that knows the live pair is whole (the box
-#                         has booted from it)
+#   update-box-kernel settle     the marker of a cut-off install deleted, if the
+#                         live pair is the one it was installing
 #   update-box-kernel state      what the boot partition holds, one line each:
 #                         marker no|install|rollback|done, mach_kernel
 #                         SHA256, plist SHA256, root PARTUUID (the live
-#                         flags'), prev-mach_kernel SHA256 and prev-root
-#                         PARTUUID (the .prev pair's, or none unless both
-#                         files are there), then end.
+#                         flags'), prev-root PARTUUID (the .prev flags', or
+#                         none unless both .prev files are there), whole
+#                         yes|no (with an install's marker: the live pair is
+#                         the one it was installing), then end.
 #                         The caller goes by the lines, not the exit status
 #                         (an unmount that fails afterwards makes that 2). It
 #                         changes nothing.
@@ -54,8 +54,9 @@
 #      *.prev.new) and synced; the hashes are checked. Nothing live has changed,
 #      so a failure here is undone by deleting the temporary files.
 #   2. The .prev files are renamed into place, then a marker file
-#      (update-box-kernel.swap, saying "install") is written: from here on the
-#      .prev files are complete, and the marker says the live pair may not be.
+#      (update-box-kernel.swap, saying "install" and the new files' hashes) is
+#      written: from here on the .prev files are complete, and the marker says
+#      the live pair may not be.
 #   3. The live files are renamed over, synced and their hashes checked. A
 #      failure puts the .prev files back the same way (copy, sync, rename).
 #   4. The marker is deleted.
@@ -119,8 +120,12 @@ copy_checked() {
 # install's). mark STAGE: written whole or not at all.
 marker() {
     if [ ! -e "$BOOT/$MARK" ]; then echo no; return; fi
-    m=$(cat "$BOOT/$MARK")
+    m=$(cut -d' ' -f1 "$BOOT/$MARK")
     echo "${m:-install}"
+}
+# whole: the live pair is what the marker's install was putting in.
+whole() {
+    [ "$(cat "$BOOT/$MARK" 2>/dev/null)" = "install $(sum "$BOOT/mach_kernel") $(sum "$BOOT/com.apple.Boot.plist")" ]
 }
 mark() {
     echo "$1" > "$BOOT/$MARK.new" && sync && mv "$BOOT/$MARK.new" "$BOOT/$MARK" && sync
@@ -170,7 +175,7 @@ install_new() {
         mv "$BOOT/$f.prev.new" "$BOOT/$f.prev" || fail "couldn't keep a copy of $f; nothing live was changed"
     done
     sync
-    mark install || fail "couldn't write $BOOT/$MARK; nothing live was changed"
+    mark "install $want_mk $want_pl" || fail "couldn't write $BOOT/$MARK; nothing live was changed"
     # 3. The live pair.
     ok=1
     for f in $FILES; do mv "$BOOT/$f.new" "$BOOT/$f" || { ok=; break; }; done
@@ -217,7 +222,7 @@ rolled_back() {
 }
 
 settle() {
-    [ "$(marker)" = install ] || fail "no cut-off install to settle in $BOOT"
+    whole || fail "the live files in $BOOT aren't a cut-off install's, whole"
     rm -f "${BOOT:?}/$MARK"
     sync
 }
@@ -229,10 +234,10 @@ state() {
     echo "mach_kernel $(hash "$BOOT/mach_kernel")"
     echo "plist $(hash "$BOOT/com.apple.Boot.plist")"
     echo "root $(root "$BOOT/com.apple.Boot.plist")"
-    p='' pm=none
-    if both_prev; then p=$(root "$BOOT/com.apple.Boot.plist.prev") pm=$(hash "$BOOT/mach_kernel.prev"); fi
-    echo "prev-mach_kernel $pm"
+    p=
+    if both_prev; then p=$(root "$BOOT/com.apple.Boot.plist.prev"); fi
     echo "prev-root ${p:-none}"
+    if [ -f "$BOOT/mach_kernel" ] && [ -f "$BOOT/com.apple.Boot.plist" ] && whole; then echo "whole yes"; else echo "whole no"; fi
     echo end
 }
 

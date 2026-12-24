@@ -1156,11 +1156,22 @@ system_install_cut_anywhere() {
     echo "never finished"; return 1
 }
 check "update-box system cut off by a power cut at any step of its install: system and --rollback go on from there" system_install_cut_anywhere
+sys_mark_install() {  # the marker of the install that put the live pair in
+    echo "install $(sha256sum < "$SY/boot/mach_kernel" | cut -d' ' -f1) $(sha256sum < "$SY/boot/com.apple.Boot.plist" | cut -d' ' -f1)" > "$SY/boot/update-box-kernel.swap"
+}
+system_same_kernel() {
+    # An update with the same mach_kernel (none of it is the system's), cut
+    # off at its very end: whole all the same, so system goes on.
+    sys_setup && cp "$SY/out/buildroot/mach_kernel" "$SY/boot/mach_kernel" && sys_run &&
+        cmp -s "$SY/boot/mach_kernel" "$SY/boot/mach_kernel.prev" && sys_mark_install &&
+        sys_run && [ "$(cat "$SY/running")" = aaaa ] && [ ! -e "$SY/boot/update-box-kernel.swap" ] || { cat "$SY/log"; return 1; }
+}
+check "update-box system: an update cut off at its end, with the same mach_kernel as before, is seen to be whole" system_same_kernel
 system_new_kernel_lost() {
     # The same, but the partition kept the flags' rename and lost the
     # mach_kernel's: not taken for system B's pair; --rollback goes back.
-    sys_setup && sys_run && : > "$SY/boot/update-box-kernel.swap" && cp "$SY/boot/mach_kernel.prev" "$SY/boot/mach_kernel" &&
-        ! sys_run && grep -q 'its mach_kernel may not have gone in' "$SY/log" && sys_run --check &&
+    sys_setup && sys_run && sys_mark_install && cp "$SY/boot/mach_kernel.prev" "$SY/boot/mach_kernel" &&
+        ! sys_run && grep -q "its mach_kernel didn't go in" "$SY/log" && sys_run --check &&
         sys_run --rollback && sys_on_a || { cat "$SY/log"; return 1; }
 }
 check "update-box system: a cut-off update whose mach_kernel didn't go in isn't built on; --rollback goes back" system_new_kernel_lost
