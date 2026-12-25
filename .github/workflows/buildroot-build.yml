@@ -25,6 +25,9 @@ on:
       - '!buildroot/vuln-check'
       - overlay/**
       - logo/**
+      - patches/**
+      - '!patches/README.md'
+      - src/atv-linux-loader
       - build.sh
       - tools/fps
       - tools/update-box*
