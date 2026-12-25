@@ -66,7 +66,7 @@ joystick_setup() {
     sed -n '/^sed -i .*Joystick 0 Fallback/,/linapple\.conf"$/p' "$1/usr/local/lib/totalreplay/xsession" > "$SCRATCH/joystick/setup.sh"
     HOME=$SCRATCH/joystick sh "$SCRATCH/joystick/setup.sh" || return 1
     got=$(grep -E '^Joystick 0( Fallback)? =' "$conf" | xargs)
-    [ "$got" = "Joystick 0 = 1 Joystick 0 Fallback = 2" ] || { echo "linapple.conf has: $got"; return 1; }
+    [ "$got" = "Joystick 0 = 1 Joystick 0 Fallback = 3" ] || { echo "linapple.conf has: $got"; return 1; }
     grep -aq "Joystick 0 Fallback" "$1/usr/local/bin/linapple-sdl2" || { echo "linapple doesn't know the fallback setting"; return 1; }
 }
 
