@@ -201,3 +201,19 @@ no_host_names() {
       } | grep .
 }
 check "no host names (this machine's, out/private-names) in tracked files or unpushed commit messages" no_host_names
+
+# The image tests' check that an image was built after its inputs (newer_than,
+# tests/lib.sh): changed files and changed links count, unchanged links to
+# something newer don't.
+inputs_changed() (
+    rm -rf "$SCRATCH/newer" && mkdir -p "$SCRATCH/newer" && cd "$SCRATCH/newer" || exit 1
+    touch -d 2026-01-02 image
+    touch -d 2026-01-01 old
+    touch -d 2026-01-03 new
+    ln -s new old-link && touch -h -d 2026-01-01 old-link
+    ln -s old new-link && touch -h -d 2026-01-03 new-link
+    got=$(printf '%s\n' old new old-link new-link | newer_than image | xargs)
+    [ "$got" = "new new-link" ] || { echo "newer than the image: '$got', not 'new new-link'"; exit 1; }
+    [ -z "$(printf '%s\n' old | newer_than image)" ] && [ -z "$(newer_than image < /dev/null)" ]
+)
+check "an image counts as stale for changed inputs, not for a link whose target changed" inputs_changed

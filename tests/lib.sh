@@ -49,6 +49,13 @@ fw_listing_check() {
     [ "$got" = "2 0" ] || { echo "tests/box.sh reads '$got', not '2 0', from:"; cat "$SCRATCH/nft-listing"; return 1; }
 }
 
+# newer_than FILE: of the files named on stdin, the ones changed after FILE. A
+# symlink counts by its own time, not its target's, which is what -nt compares:
+# a link to /dev/null looked newer than any image.
+newer_than() {
+    xargs -r -d '\n' sh -c 'ref=$1; shift; find "$@" -prune -newer "$ref"' sh "$1"
+}
+
 skip() {
     echo "  skip  $*"
     exit 0

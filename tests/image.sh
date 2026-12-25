@@ -18,10 +18,8 @@ R=$T/root
 
 # The image is only worth checking against the repo if it was built after
 # the last change to anything that goes into it.
-# dash and bash both have -nt, though POSIX doesn't define it.
-# shellcheck disable=SC3013
 newer=$(cd "$PROJECT" && git ls-files build.sh hooks overlay patches tools/fps logo/BootLogo.png |
-    while read -r f; do [ "$f" -nt out/rootfs.tar ] && echo "$f"; done)
+    newer_than out/rootfs.tar)
 check "out/rootfs.tar is newer than every build input (else run ./build.sh)" \
     sh -c '[ -z "$1" ] || { echo "changed since the build: $1"; exit 1; }' sh "$(echo $newer)"
 cd "$R" || exit 1
