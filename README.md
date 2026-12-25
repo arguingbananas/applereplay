@@ -133,7 +133,7 @@ release replaces one Debian package with another, as 1.0.2 replaces ISC's DHCP
 client with dhcpcd, it makes that swap too and reboots the box, after `overlay`
 has brought the new package's settings), and
 `overlay` installs changed files from `overlay/` (and `tools/fps` and the boot
-logo) with the restarts they need
+logo) with the restarts they need, after `linapple` when they need its patches
 (`overlay --check` shows them first, `overlay --rollback` undoes it), and
 `totalreplay` puts the Total Replay release in `assets/` on the box with its
 saves (high scores, levels, cheat mode) carried over (`--check` and

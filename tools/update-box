@@ -19,6 +19,7 @@
 #                                      which of overlay/'s files differ on the
 #                                      box, and what each change would need
 #   tools/update-box overlay [host]    install them, with the restarts they need
+#                                      (after linapple, when they need its patches)
 #   tools/update-box overlay --rollback [host]
 #                                      put back what the last overlay update replaced
 #   tools/update-box totalreplay --check [host]
@@ -109,6 +110,15 @@ box() {
 val() { sed -n "s/^$1=//p" | tr -d '"'; }
 # The patches named in a release file on stdin, or "no patches".
 patches_of() { p=$(val LINAPPLE_PATCHES); echo "${p:-no patches}"; }
+
+# The kiosk's session leaves the joystick to the controller and names the keypad
+# as what to use without one, a setting only this patch gives linapple. A
+# linapple without it ignores the setting and uses the mouse: with no controller
+# the keypad would be dead, and nothing would say why.
+SESSION=/usr/local/lib/totalreplay/xsession
+SESSION_PATCH=linapple-joystick-fallback.patch
+# has_session_patch RELEASE: the box's linapple, by its release file, has it.
+has_session_patch() { case " $(echo "$1" | val LINAPPLE_PATCHES)" in *" $SESSION_PATCH:"*) return 0 ;; esac; return 1; }
 
 # tools/update-box-kernel, the box-side helper for the kernel's swap and for
 # the release file's lines (every rollback puts back only its own); uploaded
@@ -225,6 +235,10 @@ rollback() {
         sudo pkill -x linapple-sdl2 || true"
     wait_running
     echo "Rolled $host back to what it ran before the last update"
+    rel=$(box cat /etc/applereplay-release) || die "rolled back, but can't read $host's release file"
+    if ! has_session_patch "$rel" && box "grep -q '^[^#]*Joystick 0 Fallback = 3' $SESSION"; then
+        echo "WARNING: this linapple doesn't know a setting the box's session uses: with no controller plugged in, the keypad isn't the joystick. Run tools/update-box overlay --rollback too, or tools/update-box linapple to go forward again." >&2
+    fi
 }
 
 # The kiosk restarts linapple when it exits; give it up to 30 s.
@@ -590,6 +604,14 @@ EOF
     fi
     if grep -q '^nextboot ' "$W/plan"; then
         echo "  Files marked nextboot take effect at the box's next boot."
+    fi
+    if grep -qx "$SESSION" "$W/install" && [ -f "$PROJECT/patches/$SESSION_PATCH" ]; then
+        rel=$(box cat /etc/applereplay-release) || die "can't read $host's release file"
+        if ! has_session_patch "$rel"; then
+            why="the new $SESSION needs this checkout's linapple (patches/$SESSION_PATCH), or the keypad stops being the joystick"
+            [ -z "$check_only" ] || { echo "  $why."; echo "  -> tools/update-box linapple, then tools/update-box overlay"; return 0; }
+            die "nothing changed: $why. Run tools/update-box linapple first, then this again"
+        fi
     fi
     [ -z "$check_only" ] || { echo "  -> tools/update-box overlay"; return 0; }
 

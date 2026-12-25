@@ -402,6 +402,9 @@ case "$*" in
 *'update-box-overlay apply'*) sh -c "sudo() { echo 'nft: syntax error (test)' >&2; return 1; }; rm() { :; }; $*" ;;
 *'systemctl stop getty@tty1'*) echo stop >> "$S/kiosk" ;;
 *'systemctl start getty@tty1'*) echo start >> "$S/kiosk" ;;
+*'cat /etc/applereplay-release'*) echo "LINAPPLE_PATCHES=\"${FAKE_PATCHES-linapple-joystick-fallback.patch:0123456789ab}\"" ;;
+*'Joystick 0 Fallback'*) [ -n "${FAKE_NEW_SESSION:-}" ] ;;
+*'pkill -x linapple-sdl2'*) echo restarted >> "$S/linapple" ;;
 *'sudo cat /var/games/'*) echo 'Connection reset (test)' >&2; exit 255 ;;
 *'while read -r p'*)   # every overlay file missing; FAKE_SHORT: no answer at all
     if [ -n "${FAKE_SHORT:-}" ]; then cat > /dev/null; else while read -r p; do echo "-  $p"; done; fi ;;
@@ -434,6 +437,30 @@ overlay_short_answer() {
     [ $rc = 1 ] && grep -q 'answered for 0 of the' "$KS/out.txt" || { echo "exit $rc"; cat "$KS/out.txt"; return 1; }
 }
 check "update-box overlay --check doesn't call a box that answered for no file up to date" overlay_short_answer
+
+# The kiosk's session needs the fallback patch in linapple, or the keypad is no
+# joystick: overlay waits for update-box linapple, and rollback warns.
+overlay_waits_for_linapple() {
+    for p in '' 'linapple-keypad-enter.patch:0123456789ab'; do
+        rc=0; FAKE_PATCHES=$p kfake2 overlay fake-box > "$KS/out.txt" 2>&1 || rc=$?
+        [ $rc = 1 ] && grep -q 'nothing changed: .*Run tools/update-box linapple first' "$KS/out.txt" &&
+            ! grep -q 'applying failed' "$KS/out.txt" || { echo "patches '$p', exit $rc"; cat "$KS/out.txt"; return 1; }
+        FAKE_PATCHES=$p kfake2 overlay --check fake-box > "$KS/out.txt" 2>&1 &&
+            grep -q -e '-> tools/update-box linapple, then tools/update-box overlay' "$KS/out.txt" || { cat "$KS/out.txt"; return 1; }
+    done
+    kfake2 overlay --check fake-box > "$KS/out.txt" 2>&1 && grep -qx '  -> tools/update-box overlay' "$KS/out.txt" || { cat "$KS/out.txt"; return 1; }
+}
+rollback_warns_about_keypad() {
+    w="the keypad isn't the joystick"
+    FAKE_PATCHES='' FAKE_NEW_SESSION=1 kfake2 rollback fake-box > "$KS/out.txt" 2>&1 &&
+        grep -q "$w" "$KS/out.txt" && [ -f "$KS/box2/linapple" ] || { echo "no warning:"; cat "$KS/out.txt"; return 1; }
+    # Not with the older session, nor when the linapple put back has the patch.
+    FAKE_PATCHES='' kfake2 rollback fake-box > "$KS/out.txt" 2>&1 && ! grep -q "$w" "$KS/out.txt" &&
+        FAKE_NEW_SESSION=1 kfake2 rollback fake-box > "$KS/out.txt" 2>&1 && ! grep -q "$w" "$KS/out.txt" ||
+        { echo "a warning without cause, or a failure:"; cat "$KS/out.txt"; return 1; }
+}
+check "update-box overlay changes nothing while the box's linapple lacks the patch the session needs" overlay_waits_for_linapple
+check "update-box rollback warns when it leaves the keypad without its joystick setting" rollback_warns_about_keypad
 
 # The release file's lines that a rollback puts back: only its own.
 release_merge_only_own() {
