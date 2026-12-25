@@ -7,7 +7,8 @@ pins (`LINAPPLE_REF`), in name order, as `linapple-*.patch` files. Today:
   drives the joystick while no controller is connected. linapple always used
   the mouse; the Apple TV uses the numeric keypad. Not offered upstream yet.
 - `linapple-keypad-enter.patch`: the numeric keypad's Enter works as Return.
-  linapple ignored it. Offered upstream as linappleii/linapple#378.
+  linapple ignored it. Merged upstream as linappleii/linapple#378
+  (2026-12-25), so it goes when `LINAPPLE_REF` moves past that.
 
 To add one: edit `out/src/linapple`, try it with `env/devroot build` and
 `env/devroot install`, then save it before `./build.sh` resets the source:
