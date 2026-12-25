@@ -213,7 +213,7 @@ if [ "${pads:-0}" -gt 0 ]; then
         grep -qx 'joymode 1' '$B' && grep -q '^padopen [1-9]' '$B'"
 else
     check "no game controller is plugged in, so the keypad is the joystick" sh -c "
-        grep -qx 'joymode 1' '$B' && grep -qx 'joyfallback 2' '$B' && grep -qx 'padopen 0' '$B'"
+        grep -qx 'joymode 1' '$B' && grep -qx 'joyfallback 3' '$B' && grep -qx 'padopen 0' '$B'"
 fi
 check "HDMI audio is streaming with digital out on, in stereo" sh -c "
     grep -qx 'stream state: RUNNING' '$B' && grep -qx 'dig1 0x1' '$B' && grep -qx 'chans 0x1' '$B'"

@@ -38,10 +38,11 @@ fi
 # A game controller is the Apple II's joystick whenever one is plugged in: its
 # first stick, and its first two buttons (A and B on an Xbox pad). linapple
 # notices one coming or going while it runs. Without one the numeric keypad is
-# the joystick (patches/linapple-joystick-fallback.patch; linapple alone would
-# use the mouse).
+# the joystick, centred again when a key is let go (3; with 2 it would stay
+# pushed). patches/linapple-joystick-fallback.patch adds the setting: linapple
+# alone would use the mouse.
 sed -i -e '/^Joystick 0 Fallback = /d' \
-    -e 's/^Joystick 0 = .*/Joystick 0 = 1\nJoystick 0 Fallback = 2/' "$HOME/.config/linapple/linapple.conf"
+    -e 's/^Joystick 0 = .*/Joystick 0 = 1\nJoystick 0 Fallback = 3/' "$HOME/.config/linapple/linapple.conf"
 
 # Keep SDL off OpenGL; there is none without nouveau (and Mesa's nouveau driver
 # segfaults on the G72). Without the second variable SDL2 tries to push its
