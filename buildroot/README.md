@@ -91,7 +91,11 @@ tools/update-box system --rollback  # boot the previous system again
   the build host: `tools/boot-recover /dev/sdX` puts the `.prev` pair back, so
   it boots the previous system. The data partition is shared, so the saves are
   there either way. (boot.efi reads one `mach_kernel` and has no way to try
-  one and fall back by itself.)
+  one and fall back by itself.) A power cut in the instant between the two
+  boot files' renames can boot a kernel on the other system, which has no
+  modules for it when their versions differ: no picture or sound to count on,
+  but the drivers for Ethernet and the boot partition are built into the kernel,
+  so with the cable in it still answers SSH, and `--rollback` puts it right.
 - **Read-only.** The kernel mounts the system read-only and nothing remounts
   it, so a power pull can't damage it; only the data partition is ever
   written, and it is checked (e2fsck) at each boot. Buildroot keeps the

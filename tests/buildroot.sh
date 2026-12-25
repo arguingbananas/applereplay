@@ -148,6 +148,9 @@ check "the kernel has no driver for the internal disk, none for a display, and n
 check "the USB stick's drivers are built in (there is no initramfs)" sh -c '
     m=$(ls -d lib/modules/*)
     for d in ehci-pci usb-storage sd_mod ext4; do grep -q "/$d.ko" "$m/modules.builtin" || { echo "$d"; exit 1; }; done'
+check "so are Ethernet's and the boot partition's, to repair a box whose kernel has no modules" sh -c '
+    m=$(ls -d lib/modules/*)
+    for d in 8139too mii vfat nls_cp437 nls_iso8859-1; do grep -q "/$d.ko" "$m/modules.builtin" || { echo "$d"; exit 1; }; done'
 size=$(wc -c < "$B/bzImage")
 check "the kernel is under 6 MB ($size bytes; each MB is 2.4 s of boot)" [ "$size" -lt 6000000 ]
 
@@ -230,6 +233,18 @@ check "avahi announces applereplay.local" vm '
 echo "  note  $(vm systemd-analyze | head -1)"
 echo "  note  memory: $(vm free -m | sed -n 2p)"
 check "it made no host keys of its own" vm '[ "$(ls /etc/ssh/ssh_host_*_key)" = /etc/ssh/ssh_host_ed25519_key ]'
+
+# A kernel without its modules, as after a power cut between the renames of
+# mach_kernel and the boot flags: it must still be reachable, and repairable.
+kill $qemu 2>/dev/null
+wait $qemu 2>/dev/null
+QEMU_APPEND=nomodule "$PROJECT/buildroot/qemu.sh" >"$T/qemu-nomodule.log" 2>&1 &
+qemu=$!
+i=0
+while [ $i -lt 90 ] && ! vm true 2>/dev/null; do sleep 2; i=$((i + 1)); done
+check "with no kernel module loaded, it answers SSH and can write the boot partition" vm '
+    [ ! -s /proc/modules ] && sudo mount /boot/atv && echo ok | sudo tee /boot/atv/probe >/dev/null &&
+    sudo umount /boot/atv && sudo mount /boot/atv && sudo grep -qx ok /boot/atv/probe && sudo umount /boot/atv'
 
 # --- An update: system A to B and back, on a copy of the image that keeps
 # what is written to it. QEMU ends on each reboot and starts again, reading
