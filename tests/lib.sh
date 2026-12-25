@@ -56,6 +56,20 @@ newer_than() {
     xargs -r -d '\n' sh -c 'ref=$1; shift; find "$@" -prune -newer "$ref"' sh "$1"
 }
 
+# joystick_setup ROOT: run the lines of ROOT's session script that set up the
+# joystick on a copy of ROOT's linapple.conf. A controller must be the joystick
+# with the keypad as its fallback, and ROOT's linapple must know that setting.
+joystick_setup() {
+    rm -rf "$SCRATCH/joystick" && mkdir -p "$SCRATCH/joystick/.config/linapple" || return 1
+    conf=$SCRATCH/joystick/.config/linapple/linapple.conf
+    cp "$1/etc/totalreplay/linapple.conf" "$conf" || return 1
+    sed -n '/^sed -i .*Joystick 0 Fallback/,/linapple\.conf"$/p' "$1/usr/local/lib/totalreplay/xsession" > "$SCRATCH/joystick/setup.sh"
+    HOME=$SCRATCH/joystick sh "$SCRATCH/joystick/setup.sh" || return 1
+    got=$(grep -E '^Joystick 0( Fallback)? =' "$conf" | xargs)
+    [ "$got" = "Joystick 0 = 1 Joystick 0 Fallback = 2" ] || { echo "linapple.conf has: $got"; return 1; }
+    grep -aq "Joystick 0 Fallback" "$1/usr/local/bin/linapple-sdl2" || { echo "linapple doesn't know the fallback setting"; return 1; }
+}
+
 skip() {
     echo "  skip  $*"
     exit 0

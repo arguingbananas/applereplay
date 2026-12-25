@@ -225,15 +225,15 @@ address, then Total Replay, about a minute after power-on.
   the games, the centre button starts the one shown, and Menu leaves a game
   for the menu (a quick restart of the Apple II, about 2 seconds). Games
   themselves still want the keyboard or a controller.
-- **Joystick:** with a game controller plugged in when the emulator starts,
-  its left stick is the Apple II's joystick and its first two buttons (A and
-  B on an Xbox pad) are the Apple II's two. The d-pad works as a stick pushed
+- **Joystick:** with a game controller plugged in, its left stick is the
+  Apple II's joystick and its first two buttons (A and B on an Xbox pad) are
+  the Apple II's two. You can plug it in or pull it out at any time, even
+  during a game. The d-pad works as a stick pushed
   all the way, which suits many games better (up, down and right are
   confirmed at the TV; left is not yet, since the only pad tried has a dead
   left contact). With no controller, the
   numeric keypad is the joystick: 1-9 for directions, 0 and `.` for the
-  buttons. If you plug a controller in later, press F12 to restart the
-  emulator.
+  buttons.
 - **Wi-Fi:** the Apple TV's built-in AirPort card works too (2.4 and 5 GHz).
   Tell it your network one of two ways. Either put a file called `wifi.txt`
   on the stick's `BOOT` partition (any computer can edit it) with two lines:

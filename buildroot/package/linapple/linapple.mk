@@ -22,7 +22,7 @@ LINAPPLE_CONF_OPTS = \
 	-DCMAKE_C_FLAGS="$(TARGET_CFLAGS) -O3" \
 	-DCMAKE_CXX_FLAGS="$(TARGET_CXXFLAGS) -O3"
 
-# The project's patches/, the same ones the Debian image applies (none today).
+# The project's patches/, the same ones the Debian image applies.
 LINAPPLE_PROJECT_PATCHES = $(sort $(wildcard $(BR2_EXTERNAL_APPLEREPLAY_PATH)/../patches/linapple-*.patch))
 define LINAPPLE_APPLY_PROJECT_PATCHES
 	$(foreach p,$(LINAPPLE_PROJECT_PATCHES),$(APPLY_PATCHES) $(@D) $(dir $(p)) $(notdir $(p))$(sep))

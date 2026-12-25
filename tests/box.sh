@@ -29,6 +29,7 @@ box '
     echo "linapple $(pgrep -x linapple-sdl2 | wc -l)"
     echo "pads $(ls /dev/input/js* 2>/dev/null | wc -l)"
     echo "joymode $(sed -n "s/^Joystick 0 = //p" /home/apple/.config/linapple/linapple.conf)"
+    echo "joyfallback $(sed -n "s/^Joystick 0 Fallback = //p" /home/apple/.config/linapple/linapple.conf)"
     echo "padopen $(ls -l /proc/$(pgrep -x linapple-sdl2 | head -1)/fd 2>/dev/null | grep -c "/dev/input/event")"
     thd=$(pgrep -x thd | head -1)
     echo "thd $(stat -c %U /proc/"$thd" 2>/dev/null) $(sudo ls -l /proc/"$thd"/fd 2>/dev/null | grep -o "/dev/input/event[0-9]*" | tr "\n" " ")"
@@ -208,15 +209,15 @@ want=$(sh "$PROJECT/overlay/usr/local/lib/totalreplay/screen-factor" "${fbsize%%
 window=$(awk -v f="$want" 'BEGIN { printf "%dx%d", 560 * f, 384 * f }')
 check "the picture is fitted to the screen ($fbsize: factor $want, window $window)" sh -c "
     grep -qx 'factor $want' '$B' && grep -qx 'window $window' '$B'"
-# With a controller plugged in when linapple started, it is the joystick and
-# linapple holds it open; with none, the keypad is. (Plugging one in later
-# changes nothing until linapple restarts, so the count can disagree then.)
+# linapple takes up a controller whenever one is plugged in, and holds it open;
+# with none, the keypad is the joystick.
 pads=$(sed -n 's/^pads //p' "$B")
 if [ "${pads:-0}" -gt 0 ]; then
     check "a game controller is plugged in, and linapple uses it as the joystick" sh -c "
         grep -qx 'joymode 1' '$B' && grep -q '^padopen [1-9]' '$B'"
 else
-    check "no game controller is plugged in, so the keypad is the joystick" grep -qx 'joymode 2' "$B"
+    check "no game controller is plugged in, so the keypad is the joystick" sh -c "
+        grep -qx 'joymode 1' '$B' && grep -qx 'joyfallback 2' '$B' && grep -qx 'padopen 0' '$B'"
 fi
 check "HDMI audio is streaming with digital out on, in stereo" sh -c "
     grep -qx 'stream state: RUNNING' '$B' && grep -qx 'dig1 0x1' '$B' && grep -qx 'chans 0x1' '$B'"

@@ -1,10 +1,11 @@
 # patches/
 
 Changes to linapple that the image applies on top of the commit `build.sh`
-pins (`LINAPPLE_REF`), in name order, as `linapple-*.patch` files. There are
-none at the moment: everything the Apple TV needed is in linapple upstream
-(the last two, the changed-rows drawing and the d-pad, as linappleii/linapple
-#374 and #376, merged 2026-12-03).
+pins (`LINAPPLE_REF`), in name order, as `linapple-*.patch` files. Today:
+
+- `linapple-joystick-fallback.patch`: a `Joystick 0 Fallback` setting for what
+  drives the joystick while no controller is connected. linapple always used
+  the mouse; the Apple TV uses the numeric keypad. Not offered upstream yet.
 
 To add one: edit `out/src/linapple`, try it with `env/devroot build` and
 `env/devroot install`, then save it before `./build.sh` resets the source:
