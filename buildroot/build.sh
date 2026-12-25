@@ -81,6 +81,7 @@ tree=${APPLEREPLAY_TREE:-$(git -C "$REPO" rev-parse --short=12 'HEAD^{tree}' 2>/
 if [ -z "${APPLEREPLAY_COMMIT:-}" ] && [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
     commit=$commit-dirty tree=$tree-dirty
 fi
+linapple_patches=$("$REPO/env/linapple-src" describe | grep '^LINAPPLE_PATCHES=') || die "can't list patches/"
 export APPLEREPLAY_RELEASE=$OUT/release
 {
     echo "APPLEREPLAY_SYSTEM=buildroot-$BUILDROOT_TAG"
@@ -88,6 +89,7 @@ export APPLEREPLAY_RELEASE=$OUT/release
     echo "APPLEREPLAY_TREE=$tree"
     echo "APPLEREPLAY_BUILT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "LINAPPLE_REF=$("$HERE/linapple-pin")"
+    echo "$linapple_patches"
 } > "$APPLEREPLAY_RELEASE"
 
 br applereplay_defconfig >/dev/null
@@ -129,8 +131,16 @@ for d in "$OUT"/output/build/linux-[0-9]* "$OUT"/output/build/busybox-[0-9]* "$O
     *) [ ! -d "$d" ] || { echo "Removing an earlier version's ${d#"$OUT"/}"; rm -rf "$d"; } ;;
     esac
 done
+# Nor does it notice a change to patches/, which aren't part of the package's
+# version: linapple would stay as it was built. .patches says what went in.
+for d in "$OUT"/output/build/linapple-*; do
+    [ -d "$d" ] && [ "$(cat "$d/.patches" 2>/dev/null)" != "$linapple_patches" ] || continue
+    echo "Rebuilding linapple with patches/ as they are now"
+    rm -rf "$d"
+done
 
 br
+echo "$linapple_patches" > "$OUT/output/build/linapple-$("$HERE/linapple-pin")/.patches"
 "$HERE/check-config" "$HERE/board/appletv1/linux.config" "$OUT"/output/build/linux-[0-9]*/.config
 "$HERE/check-config" "$HERE/board/appletv1/busybox.fragment" "$OUT"/output/build/busybox-[0-9]*/.config
 cp "$OUT/output/images/rootfs.tar" "$OUT/output/images/bzImage" "$OUT/"

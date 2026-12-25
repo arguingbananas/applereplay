@@ -95,12 +95,8 @@ same_packages() {
 }
 check "its packages are the recorded image's, none missing or added ($(grep -c . "$SCRATCH/box-pkgs.txt") besides the kernel's)" same_packages
 # The repo's pin and patches, worded as the release file words them.
-if buildroot; then
-    repo_ref=$("$PROJECT/buildroot/linapple-pin") repo_patches=
-else
 repo_ref=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe | sed -n 's/^LINAPPLE_REF=//p')
 repo_patches=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe | sed -n 's/^LINAPPLE_PATCHES=//p' | tr -d '"')
-fi
 check "its linapple is the repo's: build.sh's pin and patches/ as they are now (else rebuild and rewrite the stick)" \
     sh -c "[ '$(rel LINAPPLE_REF)' = '$repo_ref' ] && [ '$(rel LINAPPLE_PATCHES)' = '$repo_patches' ]"
 # After a boot avahi once renamed the box applereplay-2.local (docs/NOTES.md).

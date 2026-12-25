@@ -27,8 +27,10 @@ check "the release file names the system, commit and kernel ($(rel APPLEREPLAY_S
     sh -c "[ -n '$(rel APPLEREPLAY_SYSTEM)' ] && [ -n '$(rel APPLEREPLAY_COMMIT)' ] && [ -d 'lib/modules/$(rel KERNEL)' ]"
 check "its modules are bzImage's, and no other kernel's" sh -c '
     [ "$(ls lib/modules)" = "$(file -b "$1" | sed -n "s/.*version \([^ ]*\).*/\1/p")" ]' sh "$B/bzImage"
-check "linapple is build.sh's pin and the binary the release file names" sh -c "
+repo_patches=$("$PROJECT/env/linapple-src" describe | sed -n 's/^LINAPPLE_PATCHES=//p' | tr -d '"')
+check "linapple is build.sh's pin with patches/, and the binary the release file names" sh -c "
     [ '$(rel LINAPPLE_REF)' = \"\$('$PROJECT/buildroot/linapple-pin')\" ] &&
+    [ '$(rel LINAPPLE_PATCHES | tr -d '"')' = '$repo_patches' ] &&
     [ \"\$(sha256sum < usr/local/bin/linapple-sdl2 | cut -d' ' -f1)\" = '$(rel LINAPPLE_SDL2_SHA256)' ]"
 check "every program and library is 32-bit x86, and finds its libraries" sh -c '
     find bin/ sbin/ usr/bin usr/sbin usr/lib usr/local usr/libexec -type f 2>/dev/null | sort -u | while read -r f; do
