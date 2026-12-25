@@ -137,6 +137,7 @@ check "the session, remote and sound scripts are the Debian image's" sh -c '
         usr/local/sbin/applereplay-fb-wc usr/local/sbin/applereplay-hdmi-audio etc/triggerhappy/triggers.d/applereplay-remote.conf; do
         cmp "$f" "$1/overlay/$f" || exit 1
     done' sh "$PROJECT"
+check "the joystick is a controller whenever one is plugged in, else the keypad" joystick_setup "$R"
 
 # --- The kernel
 check "the kernel has no driver for the internal disk, none for a display, and no IPv6" sh -c '
