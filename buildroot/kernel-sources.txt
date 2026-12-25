@@ -4383,7 +4383,6 @@ net/core/page_pool.c
 net/core/page_pool_priv.h
 net/core/page_pool_user.c
 net/core/ptp_classifier.c
-net/core/request_sock.c
 net/core/rtnetlink.c
 net/core/scm.c
 net/core/secure_seq.c
