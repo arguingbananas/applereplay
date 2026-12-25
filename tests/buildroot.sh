@@ -16,10 +16,9 @@ mkdir -p "$R"
 tar -xf "$B/rootfs.tar" -C "$R" --exclude='./dev/*'
 cd "$R" || exit 1
 
-# shellcheck disable=SC3013 # dash and bash have -nt
 newer=$(cd "$PROJECT" && git ls-files buildroot overlay tools/fps logo/BootLogo.png |
     grep -vE '^buildroot/((mkimage|qemu)\.sh|vuln-check|cve-ignore|packages|kernel-sources\.txt)$|\.md$' |
-    while read -r f; do [ "$f" -nt out/buildroot/rootfs.tar ] && echo "$f"; done)
+    newer_than out/buildroot/rootfs.tar)
 check "out/buildroot/rootfs.tar is newer than its inputs (else run buildroot/build.sh)" \
     sh -c '[ -z "$1" ] || { echo "changed since the build: $1"; exit 1; }' sh "$(echo $newer)"
 
