@@ -572,8 +572,15 @@ check "LINAPPLE_REF in the environment overrides the pin, as for build.sh" sh -c
     LINAPPLE_REF=0123456789 '$PROJECT/env/linapple-src' describe | grep -qx 'LINAPPLE_REF=0123456789'"
 
 if [ "${TEST_BOX:-}" = 1 ]; then
-    check "update-box status reads the box and says whether its linapple is the repo's" sh -c "
-        '$U' status '$BOX_HOST' > '$SCRATCH/status.txt' 2>&1 && grep -qE '^linapple: (up to date|OUT OF DATE)' '$SCRATCH/status.txt' ||
+    # On Debian it compares linapple; on the Buildroot system, which is updated
+    # whole, it says which system runs and whether out/ has another.
+    check "update-box status reads the box and says whether it is up to date" sh -c "
+        '$U' status '$BOX_HOST' > '$SCRATCH/status.txt' 2>&1 &&
+        if grep -q '^box: runs system [ab]: ' '$SCRATCH/status.txt'; then
+            grep -qE '^system: up to date|^  -> tools/update-box system ' '$SCRATCH/status.txt'
+        else
+            grep -qE '^linapple: (up to date|OUT OF DATE)' '$SCRATCH/status.txt'
+        fi ||
         { cat '$SCRATCH/status.txt'; exit 1; }"
 fi
 
