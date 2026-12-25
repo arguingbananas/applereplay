@@ -2,8 +2,8 @@
 # names here, and on the box (TEST_BOX=1) that the keyboard appears and goes.
 K=$PROJECT/tools/keys
 
-check "key names map to the kernel's codes (1 is 2, 0 is 11, Q 16, A 30, Z 44, F1 59, F12 88, keypad 7 71)" sh -c "
-    [ \"\$(python3 '$K' --print 1 0 q a z f1 f12 kp7 | tr '\n' ' ')\" = '2 11 16 30 44 59 88 71 ' ]"
+check "key names map to the kernel's codes (1 is 2, 0 is 11, Q 16, A 30, Z 44, F1 59, F12 88, keypad 7 71, keypad Enter 96)" sh -c "
+    [ \"\$(python3 '$K' --print 1 0 q a z f1 f12 kp7 kpenter | tr '\n' ' ')\" = '2 11 16 30 44 59 88 71 96 ' ]"
 check "capitals are typed with Shift, + holds keys together, and 2.5s waits" sh -c "
     [ \"\$(python3 '$K' --print A KAR ctrl+f10 2.5s | tr '\n' ' ')\" = '42 30 42 37 42 30 42 19 29 68 2.5 ' ]"
 check "an unknown key name is refused (exit 2) before anything is typed" sh -c "

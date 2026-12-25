@@ -6,6 +6,8 @@ pins (`LINAPPLE_REF`), in name order, as `linapple-*.patch` files. Today:
 - `linapple-joystick-fallback.patch`: a `Joystick 0 Fallback` setting for what
   drives the joystick while no controller is connected. linapple always used
   the mouse; the Apple TV uses the numeric keypad. Not offered upstream yet.
+- `linapple-keypad-enter.patch`: the numeric keypad's Enter works as Return.
+  linapple ignored it. Not offered upstream yet.
 
 To add one: edit `out/src/linapple`, try it with `env/devroot build` and
 `env/devroot install`, then save it before `./build.sh` resets the source:

@@ -1,0 +1,169 @@
+diff --git a/src/frontends/common/KeyboardMaps.c b/src/frontends/common/KeyboardMaps.c
+index 86c02711..9a740fc0 100644
+--- a/src/frontends/common/KeyboardMaps.c
++++ b/src/frontends/common/KeyboardMaps.c
+@@ -38,6 +38,8 @@ const Apple2KeyboardMap map_us = {
+ 
+         [keyb_idx_up] = 0x0B,         [keyb_idx_down] = 0x0A,
+         [keyb_idx_left] = 0x08,       [keyb_idx_right] = 0x15,
++
++        [keyb_idx_kp_enter] = 0x0D,
+     },
+ 
+     {
+diff --git a/src/frontends/common/KeyboardMaps.h b/src/frontends/common/KeyboardMaps.h
+index 5a3ad3dc..30699f43 100644
+--- a/src/frontends/common/KeyboardMaps.h
++++ b/src/frontends/common/KeyboardMaps.h
+@@ -12,7 +12,7 @@ extern "C" {
+ #endif
+ 
+ enum {
+-  keyb_map_size = 128,  // Covers the physical scancode range (max index 82)
++  keyb_map_size = 128,  // Covers the physical scancode range (max index 88)
+   keyb_name_size = 32,
+ };
+ 
+@@ -111,6 +111,8 @@ typedef enum {
+   keyb_idx_left = 80,
+   keyb_idx_down = 81,
+   keyb_idx_up = 82,
++
++  keyb_idx_kp_enter = 88,
+ } KeyboardIdx;
+ 
+ typedef struct {
+diff --git a/src/frontends/common/sdl/Keyboard.cpp b/src/frontends/common/sdl/Keyboard.cpp
+index 0d564e64..51eb0cd6 100644
+--- a/src/frontends/common/sdl/Keyboard.cpp
++++ b/src/frontends/common/sdl/Keyboard.cpp
+@@ -17,6 +17,8 @@ auto frontend_to_core_key(int key, uint32_t mod) -> LinAppleKey {
+       return linapple_key_left;
+     case SDLK_RIGHT:
+       return linapple_key_right;
++    case SDLK_KP_ENTER:
++      return linapple_key_return;
+     default:
+       break;
+   }
+diff --git a/tests/test_frontend_sdl1.cpp b/tests/test_frontend_sdl1.cpp
+index d3ee0d76..280e0496 100644
+--- a/tests/test_frontend_sdl1.cpp
++++ b/tests/test_frontend_sdl1.cpp
+@@ -1376,6 +1376,31 @@ TEST_CASE(
+   CHECK(KeyMachine::pushbutton(0) == 0);
+ }
+ 
++TEST_CASE(
++    "SDL1 keys: the keypad's Enter types $8D like Return, in symbolic and in "
++    "positional mode, and lets go when released") {
++  KeyMachine machine(TestFixtures::ScopedTestConfig::enhanced_2e_only());
++  REQUIRE_FALSE(KeyMachine::any_key_down());
++
++  KeyMachine::key(0, SDLK_KP_ENTER, KMOD_NONE, true);
++  CHECK(KeyMachine::latch() == 0x8D);
++  CHECK(KeyMachine::any_key_down());
++  KeyMachine::key(0, SDLK_KP_ENTER, KMOD_NONE, false);
++  CHECK_FALSE(KeyMachine::any_key_down());
++
++  // Another key in the latch, so the next $8D is a new one.
++  KeyMachine::key(0, SDLK_a, KMOD_NONE, true);
++  KeyMachine::key(0, SDLK_a, KMOD_NONE, false);
++  KeyMachine::clear_strobe();
++  REQUIRE(KeyMachine::latch() == 0x41);
++
++  keyboard_set_mapping_mode(kbd_mode_positional);
++  KeyMachine::key(0, SDLK_KP_ENTER, KMOD_NONE, true);
++  CHECK(KeyMachine::latch() == 0x8D);
++  KeyMachine::key(0, SDLK_KP_ENTER, KMOD_NONE, false);
++  CHECK_FALSE(KeyMachine::any_key_down());
++}
++
+ TEST_CASE(
+     "SDL1 keys: a custom Tab is Open Apple and types nothing, and a custom "
+     "Grave is the REPT key, which repeats a held key on a II Plus and does "
+diff --git a/tests/test_frontend_sdl2.cpp b/tests/test_frontend_sdl2.cpp
+index dba762d4..e49a4d95 100644
+--- a/tests/test_frontend_sdl2.cpp
++++ b/tests/test_frontend_sdl2.cpp
+@@ -1421,6 +1421,31 @@ TEST_CASE(
+   CHECK(KeyMachine::pushbutton(0) == 0);
+ }
+ 
++TEST_CASE(
++    "SDL2 keys: the keypad's Enter types $8D like Return, in symbolic and in "
++    "positional mode, and lets go when released") {
++  KeyMachine machine(TestFixtures::ScopedTestConfig::enhanced_2e_only());
++  REQUIRE_FALSE(KeyMachine::any_key_down());
++
++  KeyMachine::key(SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER, KMOD_NONE, true);
++  CHECK(KeyMachine::latch() == 0x8D);
++  CHECK(KeyMachine::any_key_down());
++  KeyMachine::key(SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER, KMOD_NONE, false);
++  CHECK_FALSE(KeyMachine::any_key_down());
++
++  // Another key in the latch, so the next $8D is a new one.
++  KeyMachine::key(SDL_SCANCODE_A, SDLK_a, KMOD_NONE, true);
++  KeyMachine::key(SDL_SCANCODE_A, SDLK_a, KMOD_NONE, false);
++  KeyMachine::clear_strobe();
++  REQUIRE(KeyMachine::latch() == 0x41);
++
++  keyboard_set_mapping_mode(kbd_mode_positional);
++  KeyMachine::key(SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER, KMOD_NONE, true);
++  CHECK(KeyMachine::latch() == 0x8D);
++  KeyMachine::key(SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER, KMOD_NONE, false);
++  CHECK_FALSE(KeyMachine::any_key_down());
++}
++
+ TEST_CASE(
+     "SDL2 keys: a custom Tab is Open Apple and types nothing, and a custom "
+     "Grave is the REPT key, which repeats a held key on a II Plus and does "
+diff --git a/tests/test_frontend_sdl3.cpp b/tests/test_frontend_sdl3.cpp
+index 9d04d63a..e0ace143 100644
+--- a/tests/test_frontend_sdl3.cpp
++++ b/tests/test_frontend_sdl3.cpp
+@@ -1626,6 +1626,31 @@ TEST_CASE(
+   CHECK(KeyMachine::pushbutton(0) == 0);
+ }
+ 
++TEST_CASE(
++    "SDL3 keys: the keypad's Enter types $8D like Return, in symbolic and in "
++    "positional mode, and lets go when released") {
++  KeyMachine machine(TestFixtures::ScopedTestConfig::enhanced_2e_only());
++  REQUIRE_FALSE(KeyMachine::any_key_down());
++
++  KeyMachine::key(SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER, SDL_KMOD_NONE, true);
++  CHECK(KeyMachine::latch() == 0x8D);
++  CHECK(KeyMachine::any_key_down());
++  KeyMachine::key(SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER, SDL_KMOD_NONE, false);
++  CHECK_FALSE(KeyMachine::any_key_down());
++
++  // Another key in the latch, so the next $8D is a new one.
++  KeyMachine::key(SDL_SCANCODE_A, SDLK_A, SDL_KMOD_NONE, true);
++  KeyMachine::key(SDL_SCANCODE_A, SDLK_A, SDL_KMOD_NONE, false);
++  KeyMachine::clear_strobe();
++  REQUIRE(KeyMachine::latch() == 0x41);
++
++  keyboard_set_mapping_mode(kbd_mode_positional);
++  KeyMachine::key(SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER, SDL_KMOD_NONE, true);
++  CHECK(KeyMachine::latch() == 0x8D);
++  KeyMachine::key(SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER, SDL_KMOD_NONE, false);
++  CHECK_FALSE(KeyMachine::any_key_down());
++}
++
+ TEST_CASE(
+     "SDL3 keys: a custom Tab is Open Apple and types nothing, and a custom "
+     "Grave is the REPT key, which repeats a held key on a II Plus and does "
+diff --git a/tests/test_keyboard_translator.cpp b/tests/test_keyboard_translator.cpp
+index 50db5fa1..0577b937 100644
+--- a/tests/test_keyboard_translator.cpp
++++ b/tests/test_keyboard_translator.cpp
+@@ -104,6 +104,8 @@ TEST_CASE(
+   CHECK(translate(hid_a, 'q', false, false) == 0x61);
+   CHECK(translate(hid_minus, '-', true, false) == '_');
+   CHECK(translate(hid_f1, linapple_key_f1, false, false) == -1);
++  CHECK(translate(keyb_idx_kp_enter, linapple_key_unknown, false, false) ==
++        0x0D);
+   // A host without scancodes is read symbolically whatever the mode.
+   CHECK(translate(no_scancode, 'q', false, false) == 0x71);
+ }

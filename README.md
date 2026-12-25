@@ -233,7 +233,7 @@ address, then Total Replay, about a minute after power-on.
   confirmed at the TV; left is not yet, since the only pad tried has a dead
   left contact). With no controller, the
   numeric keypad is the joystick: 1-9 for directions while held, 0 and `.`
-  for the buttons.
+  for the buttons. Its Enter key is always the Apple II's Return.
 - **Wi-Fi:** the Apple TV's built-in AirPort card works too (2.4 and 5 GHz).
   Tell it your network one of two ways. Either put a file called `wifi.txt`
   on the stick's `BOOT` partition (any computer can edit it) with two lines:
