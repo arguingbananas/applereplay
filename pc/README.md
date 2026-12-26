@@ -48,6 +48,7 @@ switch it to UEFI, or to the setting that allows both.
 - `tools/update-box`: it knows only the Apple TV systems. For now an update
   means writing the stick again, which loses the saves.
 - The boot picture says "2007 hardware", which is the Apple TV's.
-- Vulnerability tracking (`env/vuln-check`) for this image.
+- A weekly check for vulnerabilities, as the Apple TV image has. `env/vuln-check
+  --pc` checks the image you built.
 - A second person's PC: other graphics (AMD) and Wi-Fi chips have their
   firmware in the image, but nothing has been tried.
