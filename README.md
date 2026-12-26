@@ -180,8 +180,9 @@ image's fallback) instead, in `out/devbuild/sdl1`.
 tests/run                # everything that needs no Apple TV (see below for how long)
 tests/run static         # one test by name (the files in tests/): static, image,
                          # stretch, screen-factor, keys, devroot, linapple-upstream,
-                         # totalreplay, update-box, wifi, box, perf; buildroot,
-                         # buildroot-splash, buildroot-vuln (see buildroot/)
+                         # totalreplay, update-box, wifi, pad-pair, box, perf;
+                         # buildroot, buildroot-splash, buildroot-vuln (see
+                         # buildroot/); pc (see pc/)
 TEST_BOX=1 tests/run     # also checks a running box: services, display and sound setup, 60 fps
 ```
 
@@ -343,6 +344,11 @@ another way: a small system compiled from source with
 reaches Total Replay's menu about 23 seconds sooner, and it is updated as a
 whole, with the previous system kept to go back to. The Debian image described
 on this page is still the one to use; this one is for trying, on a spare stick.
+
+## The 64-bit PC version (experimental)
+
+[`pc/`](pc/README.md) builds a USB stick that starts the same games box on an
+ordinary 64-bit PC with UEFI firmware. So far it has only run in an emulator.
 
 ## Working on this with Claude Code
 
