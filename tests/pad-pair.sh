@@ -192,3 +192,10 @@ pressed() {
     [ ! -s "$W/hold.log" ]
 }
 check "short presses don't" pressed
+
+# A controller's Select button: a second goes back to the menu, a brush doesn't.
+printf '#!/bin/sh\necho "$*" >> "$HLOG"\n' > "$W/hbin/xdotool"; chmod +x "$W/hbin/xdotool"
+hold() { HLOG=$W/hold.log RUNTIME_DIRECTORY=$W PAD_SELECT_SECONDS=1 PATH=$W/hbin:$PATH sh "$PROJECT/overlay/usr/local/lib/totalreplay/pad-select" "$1"; }
+menu() { : > "$W/hold.log"; hold down; grep -qx 'keydown ctrl sleep 0.1 key F2 sleep 0.2 keyup ctrl' "$W/hold.log"; }
+check "holding a controller's Select button goes back to Total Replay's menu" menu
+check "short presses don't" pressed

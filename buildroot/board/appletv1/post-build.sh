@@ -28,14 +28,18 @@ for f in \
     etc/systemd/journald.conf.d/persistent.conf \
     etc/systemd/system/applereplay-fb-wc.service \
     etc/systemd/system/applereplay-hdmi-audio.service \
+    etc/systemd/system/applereplay-pad-keys@.service \
     etc/systemd/system/applereplay-pad-pair@.service \
     etc/systemd/system/applereplay-wifi.service \
     etc/systemd/system/avahi-daemon.service.d/applereplay.conf \
     etc/systemd/system/bluetooth.service.d/applereplay.conf \
     etc/systemd/system/triggerhappy.service.d/applereplay.conf \
+    etc/triggerhappy/pad-keys.conf \
     etc/triggerhappy/triggers.d/applereplay-remote.conf \
     etc/udev/rules.d/90-applereplay-caps-light.rules \
     etc/udev/rules.d/99-applereplay-bluetooth.rules \
+    etc/udev/rules.d/99-applereplay-pad-keys.rules \
+    usr/local/lib/totalreplay/pad-select \
     usr/local/lib/totalreplay/remote-hold \
     usr/local/lib/totalreplay/screen-factor \
     usr/local/lib/totalreplay/xsession \

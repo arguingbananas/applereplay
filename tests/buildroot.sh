@@ -137,7 +137,8 @@ check "Wi-Fi: the AirPort card's firmware, and groups the configuration names" s
 check "the session, remote and sound scripts are the Debian image's" sh -c '
     for f in usr/local/lib/totalreplay/xsession usr/local/lib/totalreplay/screen-factor usr/local/sbin/applereplay-wifi \
         usr/local/sbin/applereplay-fb-wc usr/local/sbin/applereplay-hdmi-audio usr/local/sbin/applereplay-pad-pair \
-        usr/local/lib/totalreplay/remote-hold etc/triggerhappy/triggers.d/applereplay-remote.conf \
+        usr/local/lib/totalreplay/remote-hold usr/local/lib/totalreplay/pad-select etc/triggerhappy/pad-keys.conf \
+        etc/udev/rules.d/99-applereplay-pad-keys.rules etc/systemd/system/applereplay-pad-keys@.service etc/triggerhappy/triggers.d/applereplay-remote.conf \
         etc/udev/rules.d/99-applereplay-bluetooth.rules etc/modprobe.d/applereplay-bluetooth.conf; do
         cmp "$f" "$1/overlay/$f" || exit 1
     done

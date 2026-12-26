@@ -509,8 +509,9 @@ packages() {
 overlay_actions() {
     case $1 in
     /etc/initramfs-tools/* | /etc/plymouth/* | /usr/share/plymouth/*) echo "mach_kernel $1" ;;
-    /usr/local/lib/totalreplay/remote-hold | /usr/local/sbin/applereplay-pad-pair) echo "none $1" ;;
+    /usr/local/lib/totalreplay/remote-hold | /usr/local/lib/totalreplay/pad-select | /usr/local/sbin/applereplay-pad-pair) echo "none $1" ;;
     /usr/local/lib/totalreplay/* | /usr/local/bin/totalreplay-kiosk | /etc/X11/* | /etc/asound.conf) echo "kiosk $1" ;;
+    /etc/triggerhappy/pad-keys.conf) echo "none $1" ;;   # when a controller next connects
     /etc/triggerhappy/*) echo "triggerhappy $1" ;;
     /etc/systemd/system/triggerhappy.service.d/*) echo "daemon-reload $1"; echo "triggerhappy $1" ;;
     /etc/udev/rules.d/*triggerhappy*) echo "udev $1"; echo "triggerhappy $1" ;;
@@ -519,7 +520,7 @@ overlay_actions() {
     /usr/local/sbin/applereplay-hdmi-audio) echo "service:applereplay-hdmi-audio $1" ;;
     /etc/systemd/system/applereplay-wifi.service) echo "daemon-reload $1"; echo "enable:applereplay-wifi $1"; echo "service:applereplay-wifi $1" ;;
     /usr/local/sbin/applereplay-wifi | /etc/network/interfaces.d/wlan0) echo "service:applereplay-wifi $1" ;;
-    /etc/systemd/system/applereplay-pad-pair@.service) echo "daemon-reload $1" ;;
+    /etc/systemd/system/applereplay-pad-pair@.service | /etc/systemd/system/applereplay-pad-keys@.service) echo "daemon-reload $1" ;;
     /etc/systemd/system/bluetooth.service.d/*) echo "daemon-reload $1"; echo "service:bluetooth $1" ;;
     /etc/sysctl.d/*) echo "service:systemd-sysctl $1" ;;
     /etc/avahi/*) echo "service:avahi-daemon $1" ;;
