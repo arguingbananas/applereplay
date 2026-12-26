@@ -10,10 +10,10 @@
 #
 # The box only searches: it is never discoverable, and pairable only for the
 # moment it takes to pair the controller it found (bluetoothd saves no key
-# otherwise, and then refuses the controller). It takes only devices that say they are game
-# controllers (bluetoothd's icon input-gaming, which a keyboard or mouse, or a
-# mix of them, doesn't get), and only ones answering a search now, which a
-# controller does only in pairing mode.
+# otherwise, and then refuses the controller). It takes only devices that say
+# they are game controllers (bluetoothd's icon input-gaming, which a keyboard
+# or mouse, or a mix of them, doesn't get), and only ones answering a search
+# now, which a new controller does only in pairing mode.
 #
 # There is nothing on the screen: the controller's light goes steady. What
 # happened is in the journal (journalctl -u 'applereplay-pad-pair@*').
@@ -27,6 +27,7 @@ BOOT_SECONDS=${PAD_PAIR_BOOT:-120}
 RUN=${PAD_PAIR_RUN:-/run/applereplay-pad-pair}
 UPTIME=${PAD_PAIR_UPTIME:-/proc/uptime}
 INPUTS=${PAD_PAIR_INPUTS:-/proc/bus/input/devices}
+ADAPTERS=${PAD_PAIR_ADAPTERS:-/sys/class/bluetooth}
 
 case ${1:-} in
 now | plugged) ;;
@@ -51,11 +52,12 @@ mkdir -p "$RUN" || exit 1
 exec 9> "$RUN/lock"
 flock -n 9 || { echo "already looking for a controller"; exit 0; }
 
-# bluetoothd starts when the adapter appears; give both a moment.
-i=0
-until ctl show | grep -q 'Powered: yes'; do
+# bluetoothd starts when the adapter appears; give both a moment. (Asked while
+# there is no adapter, bluetoothctl waits for bluetoothd until it is stopped.)
+i=0 start=$(now)
+until ls -d "$ADAPTERS"/hci* > /dev/null 2>&1 && ctl show | grep -q 'Powered: yes'; do
     i=$((i + 1))
-    [ "$i" -lt 15 ] || { echo "no Bluetooth adapter: plug one into a USB port" >&2; exit 1; }
+    [ "$i" -lt 15 ] && [ $(($(now) - start)) -lt 30 ] || { echo "no Bluetooth adapter: plug one into a USB port" >&2; exit 1; }
     sleep 1
 done
 
@@ -93,6 +95,13 @@ finish() {
     i=0
     while kill -0 "$session" 2>/dev/null && [ "$i" -lt 5 ]; do sleep 1; i=$((i + 1)); done
     kill "$session" 2>/dev/null
+    # The session may have been gone already (systemd stops it with this): the
+    # box must not stay pairable.
+    i=0
+    while ctl show | grep -q 'Pairable: yes' && [ "$i" -lt 3 ]; do
+        ctl pairable off > /dev/null
+        i=$((i + 1))
+    done
     rm -f "$RUN/in" "$RUN/out"
 }
 trap finish EXIT
@@ -139,21 +148,33 @@ for m in $(ctl devices | macs); do in_use "$m" && before="$before $m"; done
 echo "looking for a controller in pairing mode for $SECONDS_TO_LOOK seconds"
 end=$(($(now) + SECONDS_TO_LOOK))
 say 'scan on'
+others=   # not controllers, and known to be so: not asked about again
+known=0
 while [ "$(now)" -lt "$end" ]; do
     for m in $(ctl devices | macs); do
         # A known one switched on instead of put in pairing mode has connected
         # by itself. Stop: searching on would only slow the game's radio.
-        case " $before " in
+        [ "$(now)" -lt "$end" ] || break
+        case " $before $others " in
         *" $m "*) continue ;;
         *) in_use "$m" && { echo "$m: known, and connected by itself"; exit 0; } ;;
         esac
         about=$(ctl info "$m")
         # Heard in this search (RSSI), and a controller.
+        case $about in
+        *Icon:\ input-gaming*) ;;
+        *Icon:*) others="$others $m"; continue ;;
+        *) continue ;;
+        esac
         echo "$about" | grep -q '^[[:space:]]*RSSI:' || continue
-        echo "$about" | grep -q '^[[:space:]]*Icon: input-gaming' || continue
         if echo "$about" | grep -q '^[[:space:]]*Paired: yes'; then
-            # In pairing mode though we know it: it was paired with something
-            # else since, and our key no longer works. Start afresh.
+            # Heard, though we know it. A Low Energy one is heard whenever it
+            # is switched on, and connects by itself in a moment: wait for that.
+            known=$((known + 1))
+            [ "$known" -gt 5 ] || continue
+            # Still not connected, so in pairing mode: it was paired with
+            # something else since, and our key no longer works. Start afresh.
+            known=0
             echo "$m: known, and in pairing mode again"
             ctl remove "$m" > /dev/null
             break

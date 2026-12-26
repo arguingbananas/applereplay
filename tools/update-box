@@ -483,6 +483,11 @@ packages() {
     if [ -z "$owed" ] && echo "$plan" | grep -q -E '^(libc6|libc-bin|systemd|libsystemd0|udev|dbus|openssh-server|libssl3|xserver-xorg-core|libsdl2-2.0-0) '; then
         echo "A reboot is advisable (libc, systemd, OpenSSH, OpenSSL, X or SDL was upgraded): ssh in and run sudo reboot"
     fi
+    if [ -z "$owed" ] && echo "$pending" | grep -qx '+ bluez'; then
+        # btusb, loaded already if the adapter was plugged in, takes its
+        # setting (modprobe.d) only when it is loaded.
+        echo "Before pairing a wireless controller, reboot: ssh in and run sudo reboot"
+    fi
     if [ -n "$owed" ]; then
         # The old package's programs keep running until a reboot, and an ifup
         # or ifdown meanwhile (tools/update-box wifi) would start the new one
@@ -1270,7 +1275,7 @@ wifi() {
 pad() {
     box true || die "can't reach $host"
     box test -x /usr/local/sbin/applereplay-pad-pair || die "$host can't pair controllers yet: tools/update-box overlay installs that"
-    box test -x /usr/bin/bluetoothctl || die "$host has no Bluetooth programs (Debian's bluez): they come with a new image"
+    box test -x /usr/bin/bluetoothctl || die "$host has no Bluetooth programs (Debian's bluez): tools/update-box packages adds them"
     echo "Put the controller in pairing mode now, close to the box."
     box "sudo /usr/local/sbin/applereplay-pad-pair now" || die "no controller paired on $host"
 }

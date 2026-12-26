@@ -860,6 +860,9 @@ isc-dhcp-client dhcpcd-base" ] || { echo "not pending"; return 1; }
         { echo "added though it would remove ifupdown"; return 1; }
     swfresh && ! FAKE_VERIFY='??5?????? /usr/sbin/dhcpcd' swrun apply --image "$SWT/image" + dhcpcd-base > /dev/null 2>&1 ||
         { echo "added though its files don't match"; return 1; }
+    [ ! -e "$SWT/inst/dhcpcd-base" ] || { echo "a package whose files don't match was left installed, so the next run would take it as done"; return 1; }
+    swfresh && ! FAKE_VERIFY_FAIL=dhcpcd-base swrun apply --image "$SWT/image" + dhcpcd-base > /dev/null 2>&1 && [ ! -e "$SWT/inst/dhcpcd-base" ] ||
+        { echo "a package that couldn't be verified was left installed"; return 1; }
     swfresh && ! swrun apply --image "$SWT/image" isc-dhcp-client + > /dev/null 2>&1 && [ ! -s "$SWT/log" ] || { echo "took + as NEW"; return 1; }
 }
 check "update-box-swap adds a package (+ NEW) under the same checks, purging nothing" swap_add_checks
