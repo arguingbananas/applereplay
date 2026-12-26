@@ -1,0 +1,49 @@
+#!/bin/sh
+# Choose the sound output that has the TV, and write it to ~/.asoundrc: a PC
+# has several HDMI and DisplayPort outputs, each a sound device of its own, and
+# an analog jack, which is ALSA's default. The one to use is the one whose
+# monitor has said what sound it takes (its ELD, which a TV sends over the
+# cable). Runs as apple each time the kiosk starts.
+#   sound-output          choose, write ~/.asoundrc and say which
+#   sound-output --print  only say which
+# /etc/totalreplay/sound-output ("CARD DEVICE", as aplay -l numbers them)
+# replaces the choice. CARDS and OVERRIDE can be changed for tests.
+set -u
+CARDS=${CARDS:-/proc/asound}
+OVERRIDE=${OVERRIDE:-/etc/totalreplay/sound-output}
+
+numbers() { echo "$1" | grep -qxE '[0-9]+ [0-9]+'; }
+# A control's bytes: not all zero when a monitor with sound is connected.
+has_eld() { amixer -c "$1" cget "iface=PCM,name='ELD',device=$2" 2>/dev/null | grep '^ *: values=' | grep -q '0x[0-9a-f]*[1-9a-f]'; }
+
+choice='' why=''
+if [ -r "$OVERRIDE" ]; then
+    c=$(head -n 1 "$OVERRIDE" | tr -s ' \t\r' ' ' | sed 's/^ //; s/ $//')
+    if numbers "$c"; then choice=$c why="set in $OVERRIDE"; else echo "ignoring $OVERRIDE: \"$c\" isn't a card and a device"; fi
+fi
+if [ -z "$choice" ]; then
+    first=
+    for d in "$CARDS"/card[0-9]*/pcm[0-9]*p; do
+        [ -d "$d" ] || continue
+        card=${d%/*}; card=${card##*/card}
+        dev=${d##*/pcm}; dev=${dev%p}
+        [ -n "$first" ] || first="$card $dev"
+        grep -q '^id: .*\(HDMI\|DisplayPort\|DP\)' "$d/info" 2>/dev/null || continue
+        if has_eld "$card" "$dev"; then choice="$card $dev" why="its monitor takes sound"; break; fi
+    done
+    [ -n "$choice" ] || choice=$first why="no monitor says it takes sound"
+fi
+[ -n "$choice" ] || { echo "no sound output"; exit 0; }
+card=${choice% *} dev=${choice#* }
+echo "card $card device $dev ($why)"
+[ "${1:-}" != --print ] || exit 0
+
+# HDMI outputs start with their digital switches off.
+amixer -c "$card" controls 2>/dev/null | sed -n "s/^numid=\([0-9]*\),.*name='IEC958 Playback Switch'.*/\1/p" |
+    while read -r n; do amixer -q -c "$card" cset "numid=$n" on; done
+cat > "$HOME/.asoundrc" <<EOF
+# Written by /usr/local/lib/totalreplay/sound-output at each start.
+defaults.pcm.card $card
+defaults.pcm.device $dev
+defaults.ctl.card $card
+EOF

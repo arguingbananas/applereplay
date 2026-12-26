@@ -1,0 +1,30 @@
+# Files of ../overlay the PC version uses as they are, one path a line (a
+# directory: all of it). What isn't here is the Apple TV's own: its frame
+# buffer, HDMI sound and remote, its small initramfs, and the message saying it
+# is safe to unplug (a PC switches itself off).
+etc/avahi/avahi-daemon.conf
+etc/dhcpcd.conf
+etc/modprobe.d/applereplay-bluetooth.conf
+etc/network/interfaces.d
+etc/nftables.conf
+etc/ssh/sshd_config.d/totalreplay.conf
+etc/sudoers.d/apple
+etc/sysctl.d
+etc/systemd/journald.conf.d/persistent.conf
+etc/systemd/system/applereplay-pad-pair@.service
+etc/systemd/system/applereplay-splash-end.service
+etc/systemd/system/applereplay-wifi.service
+etc/systemd/system/avahi-daemon.service.d
+etc/systemd/system/bluetooth.service.d
+etc/systemd/system/getty@tty1.service.d
+etc/udev/rules.d/90-applereplay-caps-light.rules
+etc/udev/rules.d/99-applereplay-bluetooth.rules
+etc/X11/Xwrapper.config
+etc/X11/xorg.conf.d/30-no-blanking.conf
+usr/local/bin/totalreplay-kiosk
+usr/local/lib/totalreplay/screen-factor
+usr/local/lib/totalreplay/xsession
+usr/local/sbin/applereplay-pad-pair
+usr/local/sbin/applereplay-splash-end
+usr/local/sbin/applereplay-wifi
+usr/share/plymouth/themes/applereplay

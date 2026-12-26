@@ -1,0 +1,50 @@
+# applereplay on a 64-bit PC
+
+The same thing as the Apple TV version, for an ordinary 64-bit PC with UEFI
+firmware: a USB stick that boots straight to Total Replay. The first machine
+it is meant for is a small Intel desktop (Skylake, Intel HD 530 graphics)
+under a TV.
+
+**State: it boots in QEMU. It hasn't been tried on a real PC yet**, so picture,
+sound and speed on one are unknown.
+
+## How it differs from the Apple TV version
+
+| | Apple TV | PC |
+|---|---|---|
+| System | Debian 12, 32-bit | Debian 13, 64-bit |
+| Boot loader | Apple's boot.efi | Debian's signed shim and GRUB, so Secure Boot can stay on |
+| Picture | the firmware's frame buffer | the kernel's graphics driver, at the TV's own mode |
+| Sound | the one HDMI output | the output whose TV says it takes sound (`sound-output`) |
+| Remote | the Apple Remote | none: keyboard or game controller |
+| Name on the network | applereplay.local | applereplay-pc.local |
+| Switching off | pull the plug when it says so | the power button |
+
+linapple (pin and patches), Total Replay, the session, the boot picture, Wi-Fi,
+wireless controllers, the firewall and SSH are the same files:
+`pc/shared-overlay` lists what is taken from `../overlay`, and `pc/overlay` has
+the rest. The PC's own disk is never mounted or written.
+
+## Build it
+
+It needs what the main README's build needs, except the Apple files in
+`assets/atv-boot` and `env/build-cctools.sh`; of `assets/`, only
+`total-replay.hdv`.
+
+```sh
+pc/build.sh && pc/mkimage.sh      # out/pc/applereplay-pc.img
+env/get-qemu.sh && pc/qemu.sh     # try it in QEMU
+tests/run pc                      # TEST_QEMU=1 boots it, Secure Boot off and on
+```
+
+Write it to a stick of 8 GB or more as the main README describes, with
+`out/pc/applereplay-pc.img`, and choose the stick in the PC's boot menu.
+
+## Not there yet
+
+- Trying it on a real PC.
+- `tools/update-box`: it knows only the Apple TV systems. For now an update
+  means writing the stick again, which loses the saves.
+- Vulnerability tracking (`env/vuln-check`) for this image.
+- A second person's PC: other graphics (AMD) and Wi-Fi chips have their
+  firmware in the image, but nothing has been tried.
