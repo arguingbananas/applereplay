@@ -10,7 +10,8 @@ Type=oneshot
 # Not finding a controller is no failure of the box.
 ExecStart=/usr/local/sbin/applereplay-pad-pair %i
 SuccessExitStatus=1
-TimeoutStartSec=300
+# It keeps its own time (2 minutes, over again if the adapter is replugged).
+TimeoutStartSec=900
 RuntimeDirectory=applereplay-pad-pair
 # Both instances use it, and its lock lets only one look at a time.
 RuntimeDirectoryPreserve=yes
