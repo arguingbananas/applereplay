@@ -19,6 +19,7 @@ for f in \
     etc/dhcpcd.conf \
     etc/hostname \
     etc/hosts \
+    etc/modprobe.d/applereplay-bluetooth.conf \
     etc/nftables.conf \
     etc/ssh/sshd_config.d/totalreplay.conf \
     etc/sudoers.d/apple \
@@ -27,23 +28,26 @@ for f in \
     etc/systemd/journald.conf.d/persistent.conf \
     etc/systemd/system/applereplay-fb-wc.service \
     etc/systemd/system/applereplay-hdmi-audio.service \
+    etc/systemd/system/applereplay-pad-pair@.service \
     etc/systemd/system/applereplay-wifi.service \
     etc/systemd/system/avahi-daemon.service.d/applereplay.conf \
+    etc/systemd/system/bluetooth.service.d/applereplay.conf \
     etc/systemd/system/triggerhappy.service.d/applereplay.conf \
     etc/triggerhappy/triggers.d/applereplay-remote.conf \
+    etc/udev/rules.d/90-applereplay-caps-light.rules \
+    etc/udev/rules.d/99-applereplay-bluetooth.rules \
+    usr/local/lib/totalreplay/remote-hold \
     usr/local/lib/totalreplay/screen-factor \
     usr/local/lib/totalreplay/xsession \
     usr/local/sbin/applereplay-fb-wc \
     usr/local/sbin/applereplay-hdmi-audio \
+    usr/local/sbin/applereplay-pad-pair \
     usr/local/sbin/applereplay-wifi; do
     mode=644
     [ -x "$SHARED/$f" ] && mode=755
     install -D -m $mode "$SHARED/$f" "$T/$f"
 done
 chmod 440 "$T/etc/sudoers.d/apple"
-# This system has no Bluetooth yet, so holding the remote's centre button does
-# nothing here (on Debian it looks for a wireless controller).
-sed -i '/remote-hold/d' "$T/etc/triggerhappy/triggers.d/applereplay-remote.conf"
 install -D -m 755 "$REPO/tools/fps" "$T/usr/local/bin/fps"
 
 # The kernel has no IPv6, so nftables has no "inet" tables and there are no

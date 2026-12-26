@@ -14,4 +14,6 @@ enable avahi-daemon.socket
 enable sshd.service
 enable systemd-timesyncd.service
 enable triggerhappy.service
+# (Only bluetooth.target wants it, and that comes with an adapter.)
+enable bluetooth.service
 disable *
