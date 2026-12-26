@@ -137,6 +137,16 @@ check "the Apple Remote's buttons become keys for linapple (triggerhappy, receiv
         ev=${k%%:*}; act=${k#*:}
         grep -E "^${ev%% *} +${ev#* } DISPLAY=:0 xdotool $act\$" "$t" >/dev/null || { echo "no trigger: $k"; exit 1; }
     done'
+# A controller's spare buttons: a triggerhappy of its own, with its own list (a
+# wireless Xbox pad's View and the remote's Left are the same code), as apple.
+check "a controller's spare buttons work Total Replay's menu, apart from the remote's" sh -c '
+    u=etc/systemd/system/applereplay-pad-keys@.service t=etc/triggerhappy/pad-keys.conf
+    grep -qx "User=apple" $u && grep -qx "ExecStart=/usr/sbin/thd --triggers /$t /dev/input/%I" $u && grep -qx "BindsTo=dev-input-%i.device" $u &&
+    grep -q "ID_INPUT_JOYSTICK.*applereplay-pad-keys@%k.service" etc/udev/rules.d/99-applereplay-pad-keys.rules &&
+    [ -x usr/local/lib/totalreplay/pad-select ] && [ ! -e etc/triggerhappy/triggers.d/pad-keys.conf ] &&
+    # Every key pressed and held is let go, and nothing games use is taken.
+    [ "$(sed -n "s/ 1 xdotool keydown//p" $t | tr -s " ")" = "$(sed -n "s/ 0 xdotool keyup//p" $t | tr -s " ")" ] &&
+    ! grep -vE "^(#|(BTN_(TL|TR|START|SELECT)|KEY_BACK) )" $t'
 # Wireless controllers: bluetoothd runs only its input parts and starts when an
 # adapter appears, which also looks for a controller; no host may pair by itself.
 check "Bluetooth is there for game controllers only (bluez, input plugins, a search when an adapter is plugged in)" sh -c '

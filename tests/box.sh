@@ -28,10 +28,11 @@ box '
     echo "xshadow $(grep -c "\"ShadowFB\" \"false\"" /var/log/Xorg.0.log)"
     echo "linapple $(pgrep -x linapple-sdl2 | wc -l)"
     echo "pads $(ls /dev/input/js* 2>/dev/null | wc -l)"
+    echo "padkeys $(systemctl list-units --no-legend --state=active "applereplay-pad-keys@*" | wc -l)"
     echo "joymode $(sed -n "s/^Joystick 0 = //p" /home/apple/.config/linapple/linapple.conf)"
     echo "joyfallback $(sed -n "s/^Joystick 0 Fallback = //p" /home/apple/.config/linapple/linapple.conf)"
     echo "padopen $(ls -l /proc/$(pgrep -x linapple-sdl2 | head -1)/fd 2>/dev/null | grep -c "/dev/input/event")"
-    thd=$(pgrep -x thd | head -1)
+    thd=$(systemctl show -P MainPID triggerhappy)
     echo "thd $(stat -c %U /proc/"$thd" 2>/dev/null) $(sudo ls -l /proc/"$thd"/fd 2>/dev/null | grep -o "/dev/input/event[0-9]*" | tr "\n" " ")"
     echo "irdev $(readlink -f /dev/input/by-id/usb-Apple_Inc._IR_Receiver-event-ir)"
     echo "fbsize $(cat /sys/class/graphics/fb0/virtual_size)"
@@ -208,6 +209,7 @@ check "the picture is fitted to the screen ($fbsize: factor $want, window $windo
 # linapple takes up a controller whenever one is plugged in, and holds it open;
 # with none, the keypad is the joystick.
 pads=$(sed -n 's/^pads //p' "$B")
+check "each controller's spare buttons work Total Replay's menu ($pads plugged in)" grep -qx "padkeys $pads" "$B"
 if [ "${pads:-0}" -gt 0 ]; then
     check "a game controller is plugged in, and linapple uses it as the joystick" sh -c "
         grep -qx 'joymode 1' '$B' && grep -q '^padopen [1-9]' '$B'"

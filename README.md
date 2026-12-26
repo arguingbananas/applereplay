@@ -68,7 +68,7 @@ started it normally, and it hasn't happened again.
   Apple USB keyboard from a 2006 iMac and a wired Xbox 360 controller.
 - Optional: a wired Xbox 360 controller on the hub, for games that used the
   Apple II's joystick. It is the only wired kind tried; other USB controllers
-  that Linux supports may work too. You still need the keyboard for the menu.
+  that Linux supports may work too. Its spare buttons work the menu.
 - Optional: a USB Bluetooth adapter on the hub, for a wireless controller
   (the Apple TV has no Bluetooth of its own). Tried: an Xbox One S controller
   (the kind with a micro-USB port) with an old Broadcom Bluetooth 2.1 adapter.
@@ -235,6 +235,10 @@ address, then Total Replay, about a minute after power-on.
   all the way, which suits many games better. With no controller, the
   numeric keypad is the joystick: 1-9 for directions while held, 0 and `.`
   for the buttons. Its Enter key is always the Apple II's Return.
+- **The menu with a controller:** the shoulder buttons step to the previous
+  and the next game (hold one to run through them), Start (Menu on an Xbox
+  pad) starts the one shown, and Back (View) held for a second leaves a game
+  for the menu.
 - **Wireless controller:** plug a USB Bluetooth adapter into the hub, and
   Apple Replay looks for a controller for two minutes. Put the controller in
   pairing mode close to the adapter (on an Xbox one, hold the small pair

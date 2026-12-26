@@ -1,0 +1,19 @@
+#!/bin/sh
+# A controller's Select button (Back, View) held for a second goes back to
+# Total Replay's menu: Ctrl+F2, linapple's cold restart, as Menu on the Apple
+# Remote (/etc/triggerhappy/triggers.d/applereplay-remote.conf says why that
+# key, and why Ctrl is held around it). triggerhappy runs "pad-select down"
+# when it is pressed and "pad-select up" when it is let go.
+MARK=${RUNTIME_DIRECTORY:?applereplay-pad-keys@.service sets it}/select
+case ${1:-} in
+down)
+    echo $$ > "$MARK"
+    sleep "${PAD_SELECT_SECONDS:-1}"
+    # Still the same press: letting go removes the mark, a new press rewrites it.
+    [ "$(cat "$MARK" 2>/dev/null)" = $$ ] || exit 0
+    rm -f "$MARK"
+    exec xdotool keydown ctrl sleep 0.1 key F2 sleep 0.2 keyup ctrl
+    ;;
+up) rm -f "$MARK" ;;
+*) echo "usage: pad-select down|up" >&2; exit 2 ;;
+esac

@@ -1,0 +1,3 @@
+# A game controller, wired or wireless: its spare buttons work Total Replay's
+# menu (applereplay-pad-keys@.service) for as long as it is there.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="applereplay-pad-keys@%k.service"

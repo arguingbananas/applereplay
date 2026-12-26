@@ -1,0 +1,33 @@
+[Unit]
+Description=Total Replay's menu with the game controller %I
+# Comes and goes with the controller
+# (/etc/udev/rules.d/99-applereplay-pad-keys.rules).
+BindsTo=dev-input-%i.device
+After=dev-input-%i.device
+
+[Service]
+# As apple, who owns the X session the keys go to, and may read input devices.
+User=apple
+Environment=DISPLAY=:0
+ExecStart=/usr/sbin/thd --triggers /etc/triggerhappy/pad-keys.conf /dev/input/%I
+# Switched off with a button held down: let the key go.
+ExecStopPost=-/usr/bin/xdotool keyup Left keyup Right
+RuntimeDirectory=applereplay-pad-keys-%i
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
