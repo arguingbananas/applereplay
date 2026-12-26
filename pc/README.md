@@ -38,13 +38,16 @@ tests/run pc                      # TEST_QEMU=1 boots it, Secure Boot off and on
 ```
 
 Write it to a stick of 8 GB or more as the main README describes, with
-`out/pc/applereplay-pc.img`, and choose the stick in the PC's boot menu.
+`out/pc/applereplay-pc.img`, and choose the stick in the PC's boot menu. The PC
+has to start it in UEFI mode: if its firmware setup says "Legacy" or "BIOS",
+switch it to UEFI, or to the setting that allows both.
 
 ## Not there yet
 
 - Trying it on a real PC.
 - `tools/update-box`: it knows only the Apple TV systems. For now an update
   means writing the stick again, which loses the saves.
+- The boot picture says "2007 hardware", which is the Apple TV's.
 - Vulnerability tracking (`env/vuln-check`) for this image.
 - A second person's PC: other graphics (AMD) and Wi-Fi chips have their
   firmware in the image, but nothing has been tried.
