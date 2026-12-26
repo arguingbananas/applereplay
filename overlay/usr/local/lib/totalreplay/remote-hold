@@ -1,8 +1,9 @@
 #!/bin/sh
 # The Apple Remote's centre button held for 3 seconds looks for a wireless
-# controller to pair (people are told 5: nothing on the screen counts for them,
-# and one let go at 5 did nothing when it took 5). triggerhappy (as apple) runs "remote-hold down" when it
-# is pressed and "remote-hold up" when it is let go.
+# controller to pair. People are told 5: nothing on the screen counts for
+# them, and one let go at 5 did nothing when it took 5. triggerhappy (as
+# apple) runs "remote-hold down" when it is pressed and "remote-hold up"
+# when it is let go.
 MARK=${REMOTE_HOLD_MARK:-/tmp/applereplay-remote-hold}
 case ${1:-} in
 down)

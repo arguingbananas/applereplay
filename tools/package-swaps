@@ -3,8 +3,12 @@
 # Debian's signed archive and OLD purged. NEW must be in the recorded image
 # (docs/image-packages.status) and OLD must not be: update-box refuses the
 # whole list otherwise, so a swap only brings a box what a new stick would.
+# "+ NEW" adds a package a newer image has, with nothing to swap it for.
 #
 # 1.0.2: ISC's retired dhclient for dhcpcd (docs/NOTES.md, DHCP). update-box
 # waits for the box's overlay to match the repo first (dhcpcd.conf, Ethernet's
 # metric), and reboots the box after the swap.
 isc-dhcp-client dhcpcd-base
+
+# Wireless game controllers (docs/NOTES.md, Wireless controllers).
++ bluez

@@ -684,8 +684,10 @@ swaps_list_checks() {
         swaps_refuse 'isc-dhcp-client evil-dhcp' "evil-dhcp isn't in the recorded image" &&
         swaps_refuse 'isc-dhcp-client dhcpcd.base' "dhcpcd.base isn't in the recorded image" &&
         swaps_refuse 'ifupdown dhcpcd-base' 'ifupdown is still in the recorded image' &&
-        swaps_refuse 'isc-dhcp-client dhcpcd-base extra' 'one OLD NEW pair per line' &&
-        swaps_refuse 'isc-dhcp-client' 'one OLD NEW pair per line'
+        swaps_refuse '+ evil-dhcp' "evil-dhcp isn't in the recorded image" && swaps_refuse '+ ../x.deb' 'not a Debian package name' &&
+        swaps_refuse 'isc-dhcp-client +' 'not a Debian package name: +' && swaps_refuse '+ +' 'not a Debian package name: +' &&
+        swaps_refuse 'isc-dhcp-client dhcpcd-base extra' 'one OLD NEW pair (or + NEW) per line' &&
+        swaps_refuse 'isc-dhcp-client' 'one OLD NEW pair (or + NEW) per line'
 }
 check "update-box packages refuses a swap list with anything but Debian package names the recorded image ships, before reaching the box" swaps_list_checks
 check "the repo's tools/package-swaps passes those checks" sh -c "
@@ -724,7 +726,7 @@ case "$*" in
 '-s -q autoremove --purge') if [ -e "$SWT/inst/isc-dhcp-client" ]; then o=${FAKE_ORPHANS_BEFORE:-}; else o=${FAKE_ORPHANS_AFTER:-}; fi
     for n in $o; do [ ! -e "$SWT/inst/$n" ] || echo "Purg $n [1]"; done ;;
 '-s purge '*) echo "Purg $p [1]"; [ -z "${FAKE_ALSO:-}" ] || echo "Remv $FAKE_ALSO [1]" ;;
-'-s -q --no-install-recommends install '*) [ -z "${FAKE_NOTHING:-}" ] || exit 0; echo "Inst $p (1 Debian:12/stable [i386])"; [ -z "${FAKE_DEPS:-}" ] || echo "Inst $FAKE_DEPS (1 Debian:12/stable [i386])" ;;
+'-s -q --no-install-recommends install '*) [ -z "${FAKE_NOTHING:-}" ] || exit 0; echo "Inst $p (1 Debian:12/stable [i386])"; [ -z "${FAKE_DEPS:-}" ] || echo "Inst $FAKE_DEPS (1 Debian:12/stable [i386])"; [ -z "${FAKE_REMOVES:-}" ] || echo "Remv $FAKE_REMOVES [1]" ;;
 *' install '*) [ "${APT_FAIL:-}" != install ] || { echo "E: broken (test)"; exit 100; }; : > "$SWT/inst/$p" ;;
 *' purge '*) rm -f "$SWT/inst/$p"; [ -z "${FAKE_CONFFILES:-}" ] || rm -f $(echo "$FAKE_CONFFILES" | awk '{ print $1 }') ;;
 esac
@@ -843,6 +845,24 @@ swap_orphan_checks() {
     [ -e "$SWT/inst/old-orphan" ] || { echo "purged a package orphaned before the swap"; return 1; }
 }
 check "update-box-swap purges what only the old package needed, and nothing the image has or was orphaned before" swap_orphan_checks
+swap_add_checks() {
+    # "+ NEW": installed with nothing purged and no reboot owed; pending only
+    # while it isn't there; the same refusals as a swap.
+    swfresh && [ "$(swrun pending + dhcpcd-base isc-dhcp-client dhcpcd-base)" = "+ dhcpcd-base
+isc-dhcp-client dhcpcd-base" ] || { echo "not pending"; return 1; }
+    swrun apply --image "$SWT/image" + dhcpcd-base > "$SWT/add.txt" 2>&1 && [ -e "$SWT/inst/dhcpcd-base" ] && [ -e "$SWT/inst/isc-dhcp-client" ] &&
+        ! grep -q purge "$SWT/log" && grep ' install dhcpcd-base' "$SWT/log" | grep -q AllowUnauthenticated=false && ! swrun owed ||
+        { echo "not just added:"; cat "$SWT/add.txt" "$SWT/log"; return 1; }
+    [ -z "$(swrun pending + dhcpcd-base)" ] || { echo "still pending once installed"; return 1; }
+    swfresh && ! FAKE_DEPS=evil-lib swrun apply --image "$SWT/image" + dhcpcd-base > /dev/null 2>&1 && [ ! -e "$SWT/inst/dhcpcd-base" ] ||
+        { echo "added with a package the image lacks"; return 1; }
+    swfresh && ! FAKE_REMOVES=ifupdown swrun apply --image "$SWT/image" + dhcpcd-base > /dev/null 2>&1 && [ ! -e "$SWT/inst/dhcpcd-base" ] ||
+        { echo "added though it would remove ifupdown"; return 1; }
+    swfresh && ! FAKE_VERIFY='??5?????? /usr/sbin/dhcpcd' swrun apply --image "$SWT/image" + dhcpcd-base > /dev/null 2>&1 ||
+        { echo "added though its files don't match"; return 1; }
+    swfresh && ! swrun apply --image "$SWT/image" isc-dhcp-client + > /dev/null 2>&1 && [ ! -s "$SWT/log" ] || { echo "took + as NEW"; return 1; }
+}
+check "update-box-swap adds a package (+ NEW) under the same checks, purging nothing" swap_add_checks
 check "update-box-swap marks a swap as needing a reboot until the box boots again" swap_mark_checks
 swap_conffile_checks() {
     # The old package's config files, purged with it: the one the overlay ships

@@ -1,10 +1,12 @@
 #!/bin/sh
-# Swap one Debian package for another on a running box (tools/package-swaps
+# Swap one Debian package for another, or add one, on a running box (tools/package-swaps
 # lists them; tools/update-box packages runs this as root on the box):
 #   update-box-swap trust     exit 0 when apt trusts only Debian's signed
 #                             archive, else say why and exit 1
 #   update-box-swap pending OLD NEW [OLD NEW...]
-#                             the pairs ("OLD NEW") whose OLD is installed
+#                             the pairs ("OLD NEW") whose OLD is installed;
+#                             OLD can be "+", a package to add: pending while
+#                             NEW isn't installed
 #   update-box-swap apply --image FILE OLD NEW [OLD NEW...]
 #                             for each pending pair: NEW from Debian's archive
 #                             (with nothing FILE, the recorded image's package
@@ -89,10 +91,19 @@ trust() {
 pairs() {   # pairs MODE OLD NEW...: check the names, then act on each pair
     mode=$1; shift
     [ $# -gt 0 ] && [ $(($# % 2)) -eq 0 ] || die "pairs of package names needed (OLD NEW)"
-    for n in "$@"; do name_ok "$n" || die "not a Debian package name: $n"; done
+    i=0
+    for n in "$@"; do
+        i=$((i + 1))
+        [ "$n" != + ] || [ $((i % 2)) -eq 0 ] || continue   # "+" in OLD's place
+        name_ok "$n" || die "not a Debian package name: $n"
+    done
     while [ $# -gt 0 ]; do
         old=$1 new=$2; shift 2
-        installed "$old" || continue
+        if [ "$old" = + ]; then
+            ! installed "$new" || continue
+        else
+            installed "$old" || continue
+        fi
         if [ "$mode" = pending ]; then echo "$old $new"; continue; fi
         swap "$old" "$new" || exit 1
     done
@@ -100,11 +111,19 @@ pairs() {   # pairs MODE OLD NEW...: check the names, then act on each pair
 
 swap() {
     old=$1 new=$2
+    left="$old left installed"
+    [ "$old" != + ] || left="nothing removed"
     # Purging OLD must take nothing else with it (a package that depends on it).
-    removes=$(apt-get -s purge "$old" | sed -n 's/^\(Purg\|Remv\) \([^ ]*\).*/\2/p' | sort -u | tr '\n' ' ')
-    [ "$removes" = "$old " ] || die "purging $old would also remove: $removes; not swapping"
+    if [ "$old" != + ]; then
+        removes=$(apt-get -s purge "$old" | sed -n 's/^\(Purg\|Remv\) \([^ ]*\).*/\2/p' | sort -u | tr '\n' ' ')
+        [ "$removes" = "$old " ] || die "purging $old would also remove: $removes; not swapping"
+    fi
     # Installing NEW must bring in only what a new stick has.
-    brings=$(apt-get -s -q --no-install-recommends install "$new" | sed -n 's/^Inst \([^ ]*\) .*/\1/p')
+    plan=$(apt-get -s -q --no-install-recommends install "$new")
+    brings=$(echo "$plan" | sed -n 's/^Inst \([^ ]*\) .*/\1/p')
+    # (A swap's OLD may go already here, if the two conflict.)
+    loses=$(echo "$plan" | sed -n 's/^\(Purg\|Remv\) \([^ ]*\).*/\2/p' | grep -vxF "$old" | tr '\n' ' ' || true)
+    [ -z "$loses" ] || die "installing $new would remove: $loses; not swapping"
     [ -n "$brings" ] || installed "$new" || die "apt wouldn't install $new; not swapping"
     for b in $brings; do
         grep -qxF "$b" "$IMAGE" || die "installing $new would bring in $b, which the recorded image doesn't have; not swapping"
@@ -115,12 +134,13 @@ swap() {
         -o Acquire::AllowDowngradeToInsecureRepositories=false \
         -o APT::Get::AllowUnauthenticated=false \
         -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
-        install "$new" || die "couldn't install $new; $old left as it was"
-    installed "$new" || die "$new isn't installed after apt-get; $old left as it was"
+        install "$new" || die "couldn't install $new; $left"
+    installed "$new" || die "$new isn't installed after apt-get; $left"
     # Its files as the package has them (a config file we ship differs: " c ").
-    verify=$(dpkg --verify "$new") || die "couldn't verify $new; $old left installed"
+    verify=$(dpkg --verify "$new") || die "couldn't verify $new; $left"
     changed=$(echo "$verify" | grep -v ' c /' || true)
-    [ -z "$changed" ] || die "$new's files don't match its package: $changed; $old left installed"
+    [ -z "$changed" ] || die "$new's files don't match its package: $changed; $left"
+    [ "$old" != + ] || { echo "added $new"; return 0; }
     # OLD's config files that are the overlay's, unchanged: kept aside.
     keep=$(mktemp -d) || die "couldn't make a temporary directory; $old left installed"
     kept=
