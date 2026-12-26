@@ -1,0 +1,40 @@
+[Unit]
+Description=Look for a wireless game controller to pair
+After=bluetooth.service
+
+[Service]
+Type=oneshot
+# @plugged: started by udev when the adapter appears
+# (/etc/udev/rules.d/99-applereplay-bluetooth.rules). @now: asked for, by
+# holding the Apple Remote's centre button or with tools/update-box pad.
+# Not finding a controller is no failure of the box.
+ExecStart=/usr/local/sbin/applereplay-pad-pair %i
+SuccessExitStatus=1
+TimeoutStartSec=300
+RuntimeDirectory=applereplay-pad-pair
+# Both instances use it, and its lock lets only one look at a time.
+RuntimeDirectoryPreserve=yes
+
+# Root, because bluetoothd takes orders only from root (and group bluetooth).
+# It talks to bluetoothd over D-Bus and to nothing else.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

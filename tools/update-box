@@ -57,6 +57,9 @@
 #                                      wlan0's state
 #   tools/update-box wifi --off [host] forget the network set here (a wifi.txt
 #                                      on the boot partition still wins)
+#   tools/update-box pad [host]        look for a wireless controller in
+#                                      pairing mode for two minutes, and pair it
+#                                      (the box needs a USB Bluetooth adapter)
 # A box that doesn't come back after a kernel or system update needs its
 # stick: put it in this computer and run tools/boot-recover (no root needed).
 # host defaults to apple@applereplay.local. The box's /etc/applereplay-release
@@ -90,7 +93,7 @@ die() { echo "update-box: $*" >&2; exit 1; }
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 2; }
 # The usage needs no key, so it comes before the key checks.
 case $cmd in
-status | wifi | kernel | system | linapple | rollback | packages | overlay | totalreplay) ;;
+status | wifi | pad | kernel | system | linapple | rollback | packages | overlay | totalreplay) ;;
 *) usage ;;
 esac
 # UPDATE_BOX_SSH: a command to run instead of ssh (tests/update-box.sh plays
@@ -496,6 +499,7 @@ packages() {
 overlay_actions() {
     case $1 in
     /etc/initramfs-tools/* | /etc/plymouth/* | /usr/share/plymouth/*) echo "mach_kernel $1" ;;
+    /usr/local/lib/totalreplay/remote-hold | /usr/local/sbin/applereplay-pad-pair) echo "none $1" ;;
     /usr/local/lib/totalreplay/* | /usr/local/bin/totalreplay-kiosk | /etc/X11/* | /etc/asound.conf) echo "kiosk $1" ;;
     /etc/triggerhappy/*) echo "triggerhappy $1" ;;
     /etc/systemd/system/triggerhappy.service.d/*) echo "daemon-reload $1"; echo "triggerhappy $1" ;;
@@ -505,6 +509,8 @@ overlay_actions() {
     /usr/local/sbin/applereplay-hdmi-audio) echo "service:applereplay-hdmi-audio $1" ;;
     /etc/systemd/system/applereplay-wifi.service) echo "daemon-reload $1"; echo "enable:applereplay-wifi $1"; echo "service:applereplay-wifi $1" ;;
     /usr/local/sbin/applereplay-wifi | /etc/network/interfaces.d/wlan0) echo "service:applereplay-wifi $1" ;;
+    /etc/systemd/system/applereplay-pad-pair@.service) echo "daemon-reload $1" ;;
+    /etc/systemd/system/bluetooth.service.d/*) echo "daemon-reload $1"; echo "service:bluetooth $1" ;;
     /etc/sysctl.d/*) echo "service:systemd-sysctl $1" ;;
     /etc/avahi/*) echo "service:avahi-daemon $1" ;;
     /etc/systemd/system/avahi-daemon.service.d/*) echo "daemon-reload $1"; echo "service:avahi-daemon $1" ;;
@@ -1254,9 +1260,20 @@ wifi() {
     box "sudo $W status"
 }
 
+# A wireless controller (overlay/usr/local/sbin/applereplay-pad-pair, which
+# also looks for one when the Bluetooth adapter is plugged in).
+pad() {
+    box true || die "can't reach $host"
+    box test -x /usr/local/sbin/applereplay-pad-pair || die "$host can't pair controllers yet: tools/update-box overlay installs that"
+    box test -x /usr/bin/bluetoothctl || die "$host has no Bluetooth programs (Debian's bluez): they come with a new image"
+    echo "Put the controller in pairing mode now, close to the box."
+    box "sudo /usr/local/sbin/applereplay-pad-pair now" || die "no controller paired on $host"
+}
+
 case $cmd in
 status) status ;;
 wifi) wifi ;;
+pad) pad ;;
 kernel) kernel ;;
 system) system ;;
 linapple) linapple ;;

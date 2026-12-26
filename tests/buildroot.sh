@@ -136,9 +136,12 @@ check "Wi-Fi: the AirPort card's firmware, and groups the configuration names" s
     grep -q "^netdev:" etc/group'
 check "the session, remote and sound scripts are the Debian image's" sh -c '
     for f in usr/local/lib/totalreplay/xsession usr/local/lib/totalreplay/screen-factor usr/local/sbin/applereplay-wifi \
-        usr/local/sbin/applereplay-fb-wc usr/local/sbin/applereplay-hdmi-audio etc/triggerhappy/triggers.d/applereplay-remote.conf; do
+        usr/local/sbin/applereplay-fb-wc usr/local/sbin/applereplay-hdmi-audio; do
         cmp "$f" "$1/overlay/$f" || exit 1
-    done' sh "$PROJECT"
+    done
+    # Without the lines that look for a wireless controller: no Bluetooth here.
+    f=etc/triggerhappy/triggers.d/applereplay-remote.conf
+    grep -v remote-hold "$1/overlay/$f" | cmp - "$f"' sh "$PROJECT"
 check "the joystick is a controller whenever one is plugged in, else the keypad" joystick_setup "$R"
 
 # --- The kernel

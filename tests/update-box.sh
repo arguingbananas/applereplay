@@ -611,6 +611,29 @@ if [ "${TEST_BOX:-}" = 1 ]; then
         { cat '$SCRATCH/status.txt'; exit 1; }"
 fi
 
+# update-box pad: says what is missing, and passes on how the search went.
+pad_cases() {
+    d=$SCRATCH/pad; rm -rf "$d"; mkdir -p "$d/out"
+    cat > "$d/ssh" <<'FAKE'
+#!/bin/sh
+echo "$*" >> "$PLOG"
+case "$*" in
+*"test -x $PMISSING"*) exit 1 ;;
+*"applereplay-pad-pair now"*) echo "AA: paired and connected"; exit "$PRC" ;;
+esac
+FAKE
+    chmod +x "$d/ssh"
+    try() { # MISSING RC: update-box pad's exit status, its output in out.txt
+        : > "$d/log"; rc=0
+        PLOG=$d/log PMISSING=$1 PRC=$2 UPDATE_BOX_SSH=$d/ssh UPDATE_BOX_OUT=$d/out "$U" pad fake-box > "$d/out.txt" 2>&1 || rc=$?
+    }
+    try /none 0; [ $rc = 0 ] && grep -q 'paired and connected' "$d/out.txt" || { cat "$d/out.txt"; return 1; }
+    try /none 1; [ $rc = 1 ] && grep -q 'no controller paired' "$d/out.txt" || { cat "$d/out.txt"; return 1; }
+    try /usr/bin/bluetoothctl 0; [ $rc = 1 ] && grep -q "no Bluetooth programs" "$d/out.txt" && ! grep -q 'pad-pair now' "$d/log" || { cat "$d/out.txt"; return 1; }
+    try /usr/local/sbin/applereplay-pad-pair 0; [ $rc = 1 ] && grep -q "can't pair controllers yet" "$d/out.txt" && ! grep -q 'pad-pair now' "$d/log"
+}
+check "update-box pad starts a search on the box, and says what is missing or that none was found" pad_cases
+
 # env/box-key, on throwaway keys and a private ssh-agent: a key without a
 # passphrase passes; one with a passphrase fails with the ssh-add line until
 # the agent holds it, then passes.

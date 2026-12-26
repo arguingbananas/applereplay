@@ -45,4 +45,4 @@ jobs:
           sudo tar -xzf /tmp/actionlint.tar.gz -C /usr/local/bin actionlint
 
       - name: Run the tests
-        run: tests/run static screen-factor keys buildroot-vuln buildroot-splash
+        run: tests/run static screen-factor keys pad-pair buildroot-vuln buildroot-splash

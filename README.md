@@ -67,8 +67,11 @@ started it normally, and it hasn't happened again.
   Tried and working together: a powered USB 2.0 hub, a USB 3.0 stick, an
   Apple USB keyboard from a 2006 iMac and a wired Xbox 360 controller.
 - Optional: a wired Xbox 360 controller on the hub, for games that used the
-  Apple II's joystick. It is the only kind tried; other USB controllers that
-  Linux supports may work too. You still need the keyboard for the menu.
+  Apple II's joystick. It is the only wired kind tried; other USB controllers
+  that Linux supports may work too. You still need the keyboard for the menu.
+- Optional: a USB Bluetooth adapter on the hub, for a wireless controller
+  (the Apple TV has no Bluetooth of its own). Tried: an Xbox One S controller
+  (the kind with a micro-USB port) with an old Broadcom Bluetooth 2.1 adapter.
 - A Linux PC (x86_64) with `mmdebstrap`, `bubblewrap`, `uidmap` and `git`, and
   unprivileged user namespaces enabled, plus Python 3.11 or newer for the tests
   and `tools/keys`. Built and tested on Linux Mint 22 (Ubuntu 24.04 based),
@@ -229,11 +232,18 @@ address, then Total Replay, about a minute after power-on.
   Apple II's joystick and its first two buttons (A and B on an Xbox pad) are
   the Apple II's two. You can plug it in or pull it out at any time, even
   during a game. The d-pad works as a stick pushed
-  all the way, which suits many games better (up, down and right are
-  confirmed at the TV; left is not yet, since the only pad tried has a dead
-  left contact). With no controller, the
+  all the way, which suits many games better. With no controller, the
   numeric keypad is the joystick: 1-9 for directions while held, 0 and `.`
   for the buttons. Its Enter key is always the Apple II's Return.
+- **Wireless controller:** plug a USB Bluetooth adapter into the hub, and
+  Apple Replay looks for a controller for two minutes. Put the controller in
+  pairing mode close to the adapter (on an Xbox one, hold the small pair
+  button until its light flashes fast); when the light stays on, it is
+  connected. From then on it connects by itself when you switch it on. To pair
+  another one, unplug the adapter and plug it in again, or hold the Apple
+  Remote's centre button for 5 seconds, or run `tools/update-box pad` on the
+  computer you built with. If the light keeps flashing, start another search
+  the same way.
 - **Wi-Fi:** the Apple TV's built-in AirPort card works too (2.4 and 5 GHz).
   Tell it your network one of two ways. Either put a file called `wifi.txt`
   on the stick's `BOOT` partition (any computer can edit it) with two lines:
