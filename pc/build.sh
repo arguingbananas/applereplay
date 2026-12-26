@@ -71,6 +71,10 @@ grep -vE '^[[:space:]]*(#|$)' "$HERE/shared-overlay" | while read -r f; do
     cp -r "$REPO/overlay/$f" "$OUT/overlay/$f"
 done
 cp -r "$HERE/overlay/." "$OUT/overlay/"
+# The splash: the PC's own picture, which moves.
+theme=usr/share/plymouth/themes/applereplay
+"$REPO/env/run" python3 /work/logo/make-logo.py --pc "/work/out/pc/overlay/$theme"
+cat "$HERE/splash-animation.script" >> "$OUT/overlay/$theme/applereplay.script"
 
 if [ -z "${TMPDIR:-}" ] && [ "$(df --output=fstype /dev/shm 2>/dev/null | tail -1)" = tmpfs ] &&
     [ "$(df --output=avail -BG /dev/shm | tail -1 | tr -dc 0-9)" -ge 8 ]; then
@@ -98,7 +102,6 @@ mmdebstrap \
     --customize-hook="upload '$REPO/out/ssh/totalreplay_ed25519.pub' $STAGE/authorized_keys" \
     --customize-hook="upload '$REPO/assets/total-replay.hdv' $STAGE/total-replay.hdv" \
     --customize-hook="upload '$REPO/tools/fps' $STAGE/fps" \
-    --customize-hook="upload '$REPO/logo/BootLogo.png' $STAGE/BootLogo.png" \
     --customize-hook="upload '$OUT/release' $STAGE/release" \
     --customize-hook="upload '$HERE/customize.sh' $STAGE/customize.sh" \
     --customize-hook='chroot "$1" sh /var/tmp/stage/customize.sh' \

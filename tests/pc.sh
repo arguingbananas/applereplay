@@ -12,6 +12,25 @@ check "every file pc/shared-overlay names exists, and none is replaced by the PC
         [ ! -f "$0/overlay/$f" ] || [ ! -e "$0/pc/overlay/$f" ] || { echo "both have $f"; exit 1; }
     done' "$PROJECT"
 
+# The moving splash: each picture the script loads is one make-logo.py draws,
+# all are used, and what moves stands where the drawing puts it.
+splash_pieces() {
+    s=$PROJECT/pc/splash-animation.script
+    mkdir -p "$T/splash" && python3 "$PROJECT/logo/make-logo.py" --pc "$T/splash" || return 1
+    { sed -n 's/.*[a-z] = piece("\([a-z-]*\)".*/\1/p; s/.*Image("\(stick-[a-z]*\)\.png").*/\1/p' "$s"
+      for c in $(sed -n 's/^name\[[0-9]\] = "\([a-z]*\)";/\1/p' "$s"); do echo "critter-$c-0"; echo "critter-$c-1"; done
+      echo BootLogo; } | sort -u > "$T/used"
+    find "$T/splash" -name '*.png' -exec basename {} .png \; | sort | diff - "$T/used" || return 1
+    for p in 'CURSOR = \(([0-9, ]*)\)' 'STICK = \(([0-9, ]*)\)'; do
+        at=$(sed -nE "s/^$p/\1/p" "$PROJECT/logo/make-logo.py")
+        [ -n "$at" ] && grep -qE "piece\(\"[a-z-]+\", $at, 1\)" "$s" || { echo "not at $at in the script"; return 1; }
+    done
+    # As many steps left as right, and the length step() counts in.
+    moves=$(sed -n 's/^MOVES = "\([LMRB]*\)";/\1/p' "$s")
+    [ "$(echo "$moves" | tr -dc L)" = "$(echo "$moves" | tr -dc R | tr R L)" ] && grep -q "% ${#moves})" "$s"
+}
+check "the splash's moving parts are the ones logo/make-logo.py draws, in their places" splash_pieces
+
 # sound-output against a made-up /proc/asound and amixer: each output with a
 # monitor that takes sound has a file $T/eld/CARD-DEVICE.
 cat > "$T/bin/amixer" <<'F'
@@ -55,7 +74,8 @@ check "sound-output writes ~/.asoundrc and turns the digital outputs on" sound_w
 
 [ -f "$PC/applereplay-pc.img" ] || skip "the image (pc/build.sh, pc/mkimage.sh make it)"
 check "the image is newer than what it is made from" sh -c '
-    cd "$0" && n=$(git ls-files pc/build.sh pc/customize.sh pc/mkimage.sh pc/shared-overlay pc/overlay patches tools/fps logo/BootLogo.png |
+    cd "$0" && n=$(git ls-files pc/build.sh pc/customize.sh pc/mkimage.sh pc/shared-overlay pc/overlay pc/splash-animation.script \
+        overlay/usr/share/plymouth patches tools/fps logo/make-logo.py |
         xargs -d "\n" sh -c "r=\$1; shift; find \"\$@\" -prune -newer \"\$r\"" sh out/pc/applereplay-pc.img)
     [ -z "$n" ] || { echo "changed since: $n"; exit 1; }' "$PROJECT"
 rm -rf "$T/root"; mkdir "$T/root"

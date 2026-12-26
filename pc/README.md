@@ -16,11 +16,12 @@ sound and speed on one are unknown.
 | Boot loader | Apple's boot.efi | Debian's signed shim and GRUB, so Secure Boot can stay on |
 | Picture | the firmware's frame buffer | the kernel's graphics driver, at the TV's own mode |
 | Sound | the one HDMI output | the output whose TV says it takes sound (`sound-output`) |
+| Boot picture | the logo, still | its own, moving: `pc/splash-animation.script` |
 | Remote | the Apple Remote | none: keyboard or game controller |
 | Name on the network | applereplay.local | applereplay-pc.local |
 | Switching off | pull the plug when it says so | the power button |
 
-linapple (pin and patches), Total Replay, the session, the boot picture, Wi-Fi,
+linapple (pin and patches), Total Replay, the session, Wi-Fi,
 wireless controllers, the firewall and SSH are the same files:
 `pc/shared-overlay` lists what is taken from `../overlay`, and `pc/overlay` has
 the rest. The PC's own disk is never mounted or written.
@@ -47,7 +48,6 @@ switch it to UEFI, or to the setting that allows both.
 - Trying it on a real PC.
 - `tools/update-box`: it knows only the Apple TV systems. For now an update
   means writing the stick again, which loses the saves.
-- The boot picture says "2007 hardware", which is the Apple TV's.
 - A weekly check for vulnerabilities, as the Apple TV image has. `env/vuln-check
   --pc` checks the image you built.
 - A second person's PC: other graphics (AMD) and Wi-Fi chips have their

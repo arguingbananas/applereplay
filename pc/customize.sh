@@ -18,7 +18,6 @@ chmod 0440 /etc/sudoers.d/apple
     echo "$(sha256sum < "$f" | cut -d' ' -f1)  ${f#.}"
 done) > /usr/local/lib/totalreplay/overlay.sha256
 mkdir -p /boot/atv
-install -m 644 "$STAGE/BootLogo.png" /usr/share/plymouth/themes/applereplay/BootLogo.png
 
 echo "== user apple"
 groups=""
