@@ -15,8 +15,9 @@ RuntimeDirectory=applereplay-pad-pair
 # Both instances use it, and its lock lets only one look at a time.
 RuntimeDirectoryPreserve=yes
 
-# Root, because bluetoothd takes orders only from root (and group bluetooth).
-# It talks to bluetoothd over D-Bus and to nothing else.
+# It talks to bluetoothd over D-Bus and to nothing else, with none of root's
+# powers. (bluetoothd itself takes orders from any user on the box: Debian's
+# D-Bus policy, /etc/dbus-1/system.d/bluetooth.conf.)
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict

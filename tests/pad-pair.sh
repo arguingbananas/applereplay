@@ -20,6 +20,7 @@ case $1 in
     # As the real one does (5.66): registering its agent makes the box pairable.
     echo yes > "$S/pairable"
     echo "Agent registered"
+    [ ! -e "$S/dies" ] || exec < /dev/null
     while read -r c a; do
         echo "$c $a" >> "$S/log"
         case $c in
@@ -38,11 +39,12 @@ case $1 in
         quit) exit 0 ;;
         esac
     done ;;
-show) [ -e "$S/no-adapter" ] || printf 'Controller 00:00:00:00:00:01 (public)\n\tPowered: yes\n\tPairable: %s\n' "$(cat "$S/pairable" 2>/dev/null || echo no)" ;;
+show) echo show >> "$S/shows"; [ -e "$S/no-adapter" ] || printf 'Controller 00:00:00:00:00:01 (public)\n\tPowered: yes\n\tPairable: %s\n' "$(cat "$S/pairable" 2>/dev/null || echo no)" ;;
 devices) for f in "$D"/*; do [ -e "$f" ] && echo "Device $(basename "$f") Something"; done ;;
-info) cat "$D/$2" 2>/dev/null ;;
+info) echo "$2" >> "$S/infos"; cat "$D/$2" 2>/dev/null ;;
 remove) echo "remove $2" >> "$S/log"; rm -f "$D/$2" ;;
 trust) echo "trust $2" >> "$S/log" ;;
+pairable) echo "$2" | sed 's/off/no/;s/on/yes/' > "$S/pairable"; echo "one-shot pairable $2" >> "$S/log" ;;
 connect) echo "connect $2" >> "$S/log"; echo "U: Uniq=$(echo "$2" | tr A-F a-f)" >> "$S/inputs" ;;
 *) echo "$*" >> "$S/log" ;;
 esac
@@ -57,11 +59,11 @@ device() { # FILE ICON PAIRED [RSSI]
     { printf '\tName: Something\n\tIcon: %s\n\tPaired: %s\n\tBonded: %s\n\tConnected: no\n' "$2" "$3" "$3"
       [ -z "${4:-}" ] || printf '\tRSSI: %s\n' "$4"; } > "$1"
 }
-fresh() { rm -rf "$W/s"; mkdir -p "$W/s/devices" "$W/s/heard"; : > "$W/s/inputs"; : > "$W/s/log"; }
+fresh() { rm -rf "$W/s"; mkdir -p "$W/s/devices" "$W/s/heard" "$W/s/adapters/hci0"; : > "$W/s/inputs"; : > "$W/s/log"; }
 pad_pair() { # MODE [seconds to look]
     # The clock is real, so a search that finds nothing lasts this long.
     [ -e "$W/s/clock" ] || ln -s /proc/uptime "$W/s/clock"
-    S=$W/s PAD_PAIR_RUN=$W/s/run PAD_PAIR_SECONDS=${2:-20} PAD_PAIR_BOOT=${BOOT:-0} PAD_PAIR_UPTIME=$W/s/clock PAD_PAIR_INPUTS=$W/s/inputs \
+    S=$W/s PAD_PAIR_RUN=$W/s/run PAD_PAIR_SECONDS=${2:-20} PAD_PAIR_BOOT=${BOOT:-0} PAD_PAIR_UPTIME=$W/s/clock PAD_PAIR_INPUTS=$W/s/inputs PAD_PAIR_ADAPTERS=$W/s/adapters \
         timeout 60 sh "$W/pad-pair" "$1" > "$W/s/out" 2>&1
 }
 said() { grep -qx "$1" "$W/s/log"; }
@@ -102,6 +104,12 @@ again() {
     pad_pair now; r=$?; wait; [ $r = 0 ] && said "remove $PAD" && said "pair $PAD"
 }
 check "a known controller in pairing mode again (paired elsewhere since) is paired afresh" again
+low_energy() { # switched on, it is heard (RSSI) before it has connected
+    fresh; device "$W/s/devices/$PAD" input-gaming yes; device "$W/s/heard/$PAD" input-gaming yes -50
+    ( n=0; until [ $n -ge 100 ] || [ "$(cat "$W/s/infos" 2>/dev/null | wc -l)" -ge 3 ]; do n=$((n + 1)); /bin/sleep 0.05; done; echo "U: Uniq=aa:aa:aa:aa:aa:01" >> "$W/s/inputs" ) &
+    pad_pair now; r=$?; wait; [ $r = 0 ] && ! said "remove $PAD"
+}
+check "a known controller heard while it connects keeps its pairing" low_energy
 by_itself() {
     fresh; device "$W/s/devices/$PAD" input-gaming yes
     ( /bin/sleep 1; echo "U: Uniq=aa:aa:aa:aa:aa:01" >> "$W/s/inputs" ) &
@@ -125,8 +133,20 @@ replugged() {
     pad_pair plugged && said "pair $PAD"
 }
 check "an adapter plugged in later looks for another controller, though one is paired" replugged
-no_adapter() { fresh; : > "$W/s/no-adapter"; ! pad_pair now && grep -q 'no Bluetooth adapter' "$W/s/out"; }
+no_adapter() {
+    fresh; : > "$W/s/no-adapter"; ! pad_pair now && grep -q 'no Bluetooth adapter' "$W/s/out" || return 1
+    # And without asking bluetoothctl, which would wait for bluetoothd.
+    fresh; rmdir "$W/s/adapters/hci0"; ! pad_pair now && grep -q 'no Bluetooth adapter' "$W/s/out" && [ ! -e "$W/s/shows" ]
+}
 check "without a Bluetooth adapter it says so" no_adapter
+closes() { # its session gone, with the box pairable
+    fresh; : > "$W/s/dies"; ! pad_pair now && [ "$(cat "$W/s/pairable")" = no ] && said 'one-shot pairable off'
+}
+check "the box isn't left pairable when bluetoothctl goes away" closes
+others() { # asked about once
+    fresh; device "$W/s/heard/$KBD" input-keyboard no -40; ! pad_pair now 2 && [ "$(grep -c "$KBD" "$W/s/infos")" = 1 ]
+}
+check "a device known not to be a controller is asked about only once" others
 one_at_a_time() {
     fresh; mkdir -p "$W/s/run"
     ( flock 9; exec /bin/sleep 3 ) 9> "$W/s/run/lock" & /bin/sleep 0.5
@@ -134,7 +154,7 @@ one_at_a_time() {
 }
 check "only one search runs at a time" one_at_a_time
 
-# The remote: 5 seconds held, not a press, and not two short presses.
+# The remote: held long enough, not a press, and not two short presses.
 mkdir -p "$W/hbin"; printf '#!/bin/sh\necho "$*" >> "$HLOG"\n' > "$W/hbin/sudo"; chmod +x "$W/hbin/sudo"
 hold() { HLOG=$W/hold.log REMOTE_HOLD_MARK=$W/mark REMOTE_HOLD_SECONDS=1 PATH=$W/hbin:$PATH sh "$H" "$1"; }
 held() { : > "$W/hold.log"; hold down; grep -qx 'systemctl start --no-block applereplay-pad-pair@now.service' "$W/hold.log"; }

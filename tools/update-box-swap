@@ -109,6 +109,14 @@ pairs() {   # pairs MODE OLD NEW...: check the names, then act on each pair
     done
 }
 
+# unadd OLD NEW: a package added ("+") whose files aren't right goes again:
+# left installed it would look done to the next run. (A swap's OLD, still
+# there, keeps the pair pending.)
+unadd() {
+    [ "$1" = + ] || return 0
+    DEBIAN_FRONTEND=noninteractive apt-get -y -q purge "$2" || die "$2's files aren't right, and it couldn't be purged: purge it by hand"
+}
+
 swap() {
     old=$1 new=$2
     left="$old left installed"
@@ -137,9 +145,9 @@ swap() {
         install "$new" || die "couldn't install $new; $left"
     installed "$new" || die "$new isn't installed after apt-get; $left"
     # Its files as the package has them (a config file we ship differs: " c ").
-    verify=$(dpkg --verify "$new") || die "couldn't verify $new; $left"
+    verify=$(dpkg --verify "$new") || { unadd "$old" "$new"; die "couldn't verify $new; $left"; }
     changed=$(echo "$verify" | grep -v ' c /' || true)
-    [ -z "$changed" ] || die "$new's files don't match its package: $changed; $left"
+    [ -z "$changed" ] || { unadd "$old" "$new"; die "$new's files don't match its package: $changed; $left"; }
     [ "$old" != + ] || { echo "added $new"; return 0; }
     # OLD's config files that are the overlay's, unchanged: kept aside.
     keep=$(mktemp -d) || die "couldn't make a temporary directory; $old left installed"
