@@ -312,8 +312,8 @@ swaps() {
         echo "$old $new"
     done
 }
-# swap_words PAIRS: "OLD for NEW, NEW added", for people.
-swap_words() { echo "$1" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), ($1 == "+" ? $2 " added" : $1 " for " $2) }'; }
+# swap_words PAIRS: "OLD replaced by NEW, NEW added", for people.
+swap_words() { echo "$1" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), ($1 == "+" ? $2 " added" : $1 " replaced by " $2) }'; }
 SW=/usr/local/lib/totalreplay/update-box-swap
 # swap_reboot: the reboot a swap needs. The box may come back with another
 # address (1.0.2's dhcpcd sends a client ID where dhclient didn't, and the
@@ -457,7 +457,7 @@ packages() {
     echo "Upgrading (the game slows down while dpkg works)..."
     when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     swapped=
-    [ -z "$pending" ] || swapped=", swapped: $(swap_words "$pending")"
+    [ -z "$pending" ] || swapped=", $(swap_words "$pending")"
     box "set -eu
         sudo DEBIAN_FRONTEND=noninteractive apt-get -y -q -o Dpkg::Options::=--force-confold \
             upgrade --with-new-pkgs > /tmp/update-box-apt.log 2>&1 ||
