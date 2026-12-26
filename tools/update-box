@@ -293,16 +293,18 @@ run_later() {
 # and an update within the same ABI would replace the running kernel's
 # modules under it. Kernel fixes come with a rebuilt mach_kernel: ./build.sh,
 # ./mkimage.sh, then tools/update-box kernel.
-# tools/package-swaps as "OLD NEW" lines, refused whole unless every name is a
-# Debian package name, every NEW is in the recorded image and no OLD is.
+# tools/package-swaps as "OLD NEW" and "+ NEW" (a package added) lines, refused
+# whole unless every name is a Debian package name, every NEW is in the recorded
+# image and no OLD is.
 # UPDATE_BOX_SWAPS and UPDATE_BOX_STATUS change the two files for tests.
 swaps() {
     f=${UPDATE_BOX_SWAPS:-$TOOLS/package-swaps}
     st=${UPDATE_BOX_STATUS:-$PROJECT/docs/image-packages.status}
     [ -f "$f" ] || return 0
     grep -vE '^[[:space:]]*(#|$)' "$f" | while read -r old new extra; do
-        [ -n "$new" ] && [ -z "$extra" ] || die "$f: one OLD NEW pair per line, not: $old $new $extra"
+        [ -n "$new" ] && [ -z "$extra" ] || die "$f: one OLD NEW pair (or + NEW) per line, not: $old $new $extra"
         for n in "$old" "$new"; do
+            [ "$n" != + ] || [ "$old $new" != "+ $new" ] || [ "$new" = + ] || continue
             echo "$n" | grep -qxE '[a-z0-9][a-z0-9+.-]*' || die "$f: not a Debian package name: $n"
         done
         grep -qxF "Package: $new" "$st" || die "$f: $new isn't in the recorded image (docs/image-packages.status)"
@@ -310,6 +312,8 @@ swaps() {
         echo "$old $new"
     done
 }
+# swap_words PAIRS: "OLD for NEW, NEW added", for people.
+swap_words() { echo "$1" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), ($1 == "+" ? $2 " added" : $1 " for " $2) }'; }
 SW=/usr/local/lib/totalreplay/update-box-swap
 # swap_reboot: the reboot a swap needs. The box may come back with another
 # address (1.0.2's dhcpcd sends a client ID where dhclient didn't, and the
@@ -415,12 +419,12 @@ packages() {
         overlay_compare
         if [ -s "$W/install" ] || [ -s "$W/removed" ]; then
             held_back=$pending pending=
-            echo "packages: not swapping yet ($(echo "$held_back" | awk '{ printf "%s%s for %s", (NR > 1 ? ", " : ""), $1, $2 }')): the box's overlay differs from the repo; run tools/update-box overlay first"
+            echo "packages: not swapping or adding yet ($(swap_words "$held_back")): the box's overlay differs from the repo; run tools/update-box overlay first"
         fi
     fi
     if [ -n "$pending" ]; then
-        echo "packages: to swap (tools/package-swaps):"
-        echo "$pending" | sed 's/^\([^ ]*\) \(.*\)/  \1 for \2/'
+        echo "packages: to swap or add (tools/package-swaps):"
+        echo "$pending" | while read -r pair; do echo "  $(swap_words "$pair")"; done
         box "sudo $SW trust" || die "$host's apt doesn't trust only Debian's signed archive: not swapping"
     fi
     if [ "$n" -eq 0 ] && [ -z "$pending" ]; then
@@ -430,7 +434,7 @@ packages() {
             return 0
         fi
         echo "packages: up to date (nothing to upgrade but the held kernel)"
-        [ -z "$held_back" ] || echo "Not swapped yet: run tools/update-box overlay, then tools/update-box packages again"
+        [ -z "$held_back" ] || echo "Not swapped or added yet: run tools/update-box overlay, then tools/update-box packages again"
         return 0
     fi
     if [ "$n" -gt 0 ]; then
@@ -446,13 +450,14 @@ packages() {
             box 'cat > /tmp/update-box-image-packages' || die "couldn't send the recorded image's package list to $host"
         box "sudo $SW apply --image /tmp/update-box-image-packages" $pending ||
             die "the swap failed on $host (see above); run tools/update-box packages again: it reboots the box if the old package went"
-        owed=1
+        # A package only added leaves nothing old running: no reboot.
+        ! echo "$pending" | grep -qv '^+ ' || owed=1
     fi
 
     echo "Upgrading (the game slows down while dpkg works)..."
     when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     swapped=
-    [ -z "$pending" ] || swapped=", swapped $(echo "$pending" | awk '{ printf "%s%s for %s", (NR > 1 ? ", " : ""), $1, $2 }')"
+    [ -z "$pending" ] || swapped=", swapped: $(swap_words "$pending")"
     box "set -eu
         sudo DEBIAN_FRONTEND=noninteractive apt-get -y -q -o Dpkg::Options::=--force-confold \
             upgrade --with-new-pkgs > /tmp/update-box-apt.log 2>&1 ||
@@ -484,7 +489,7 @@ packages() {
         # beside them: reboot now.
         swap_reboot
     fi
-    [ -z "$held_back" ] || echo "Not swapped yet: run tools/update-box overlay, then tools/update-box packages again"
+    [ -z "$held_back" ] || echo "Not swapped or added yet: run tools/update-box overlay, then tools/update-box packages again"
     echo "Upgraded $n packages$swapped on $host"
 }
 
