@@ -330,6 +330,9 @@ python3.
 
 ## Not there yet
 
+- Trying a wireless controller. The pairing is the Debian image's
+  (`tools/update-box pad`, the remote's centre button, or plugging the adapter
+  in), but it hasn't been used with an adapter on this system yet.
 - What `tests/perf.sh` (linapple's speed on fixed scenes) and screenshots need:
   python3 and ImageMagick aren't on the box. A second, larger system for the
   other partition could carry them.

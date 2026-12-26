@@ -136,12 +136,17 @@ check "Wi-Fi: the AirPort card's firmware, and groups the configuration names" s
     grep -q "^netdev:" etc/group'
 check "the session, remote and sound scripts are the Debian image's" sh -c '
     for f in usr/local/lib/totalreplay/xsession usr/local/lib/totalreplay/screen-factor usr/local/sbin/applereplay-wifi \
-        usr/local/sbin/applereplay-fb-wc usr/local/sbin/applereplay-hdmi-audio; do
+        usr/local/sbin/applereplay-fb-wc usr/local/sbin/applereplay-hdmi-audio usr/local/sbin/applereplay-pad-pair \
+        usr/local/lib/totalreplay/remote-hold etc/triggerhappy/triggers.d/applereplay-remote.conf \
+        etc/udev/rules.d/99-applereplay-bluetooth.rules etc/modprobe.d/applereplay-bluetooth.conf; do
         cmp "$f" "$1/overlay/$f" || exit 1
     done
-    # Without the lines that look for a wireless controller: no Bluetooth here.
-    f=etc/triggerhappy/triggers.d/applereplay-remote.conf
-    grep -v remote-hold "$1/overlay/$f" | cmp - "$f"' sh "$PROJECT"
+' sh "$PROJECT"
+check "wireless controllers: bluetoothd, its client and the kernel's drivers, started only by an adapter" sh -c '
+    for f in usr/bin/bluetoothctl usr/libexec/bluetooth/bluetoothd usr/bin/flock usr/bin/mkfifo usr/bin/timeout \
+        usr/share/dbus-1/system.d/bluetooth.conf; do [ -e "$f" ] || { echo "no $f"; exit 1; }; done
+    for m in btusb hidp uhid hid-microsoft; do find lib/modules/ -name "$m.ko*" | grep -q . || { echo "no $m"; exit 1; }; done
+    [ -L etc/systemd/system/bluetooth.target.wants/bluetooth.service ] && ! ls etc/systemd/system/multi-user.target.wants | grep bluetooth'
 check "the joystick is a controller whenever one is plugged in, else the keypad" joystick_setup "$R"
 
 # --- The kernel
@@ -231,6 +236,9 @@ check "the first boot filled /var: the saves and the home directory are apple's"
 check "the boot picture's bar ran, and its time is kept for the next boot" vm '
     [ "$(systemctl show -P Result applereplay-progress)" = success ] && ! systemctl -q is-active applereplay-progress &&
     t=$(cat /var/lib/applereplay/splash-time) && echo "$t" && [ "$t" -gt 100 ] && [ "$t" -lt 12000 ]'
+check "without a Bluetooth adapter: no bluetoothd, no Bluetooth in the kernel, and a search says so" vm '
+    ! pidof bluetoothd && ! grep -qE "^(bluetooth|btusb) " /proc/modules &&
+    ! sudo /usr/local/sbin/applereplay-pad-pair now 2>/tmp/pad && grep "no Bluetooth adapter" /tmp/pad'
 check "avahi announces applereplay.local" vm '
     [ "$(busctl call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn)" = "s \"applereplay.local\"" ]'
 echo "  note  $(vm systemd-analyze | head -1)"
