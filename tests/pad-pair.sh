@@ -28,7 +28,8 @@ case $1 in
         scan) [ "$a" != on ] || echo "searching, pairable: $(cat "$S/pairable")" >> "$S/log"; [ "$a" != on ] || cp "$S"/heard/* "$D"/ 2>/dev/null ;;
         pair)
             n=$(cat "$S/refuse" 2>/dev/null || echo 0)
-            if [ "$n" -gt 0 ]; then
+            if [ -e "$S/hang" ]; then :
+            elif [ "$n" -gt 0 ]; then
                 echo $((n - 1)) > "$S/refuse"
                 echo "Failed to pair: org.bluez.Error.AuthenticationCanceled"
             else
@@ -93,6 +94,32 @@ not_heard() {
     ! pad_pair now 2 && ! grep -q '^pair ' "$W/s/log"
 }
 check "a controller that doesn't answer the search is left alone" not_heard
+pretender() { # a keyboard with the magic words in its name, on lines of their own too
+    fresh; device "$W/s/heard/$KBD" input-keyboard no -40
+    printf '\tName: Icon: input-gaming\n\tAlias: x\n\tIcon: input-gaming\n' | cat - "$W/s/heard/$KBD" > "$W/s/k" && mv "$W/s/k" "$W/s/heard/$KBD"
+    ! pad_pair now 2 && ! grep -q '^pair ' "$W/s/log"
+}
+check "a keyboard can't pass for a controller by its name" pretender
+other_mode() { # known as a keyboard first, then restarted as a gamepad
+    fresh; device "$W/s/heard/$PAD" input-keyboard no -50
+    ( n=0; until [ $n -ge 100 ] || [ -e "$W/s/infos" ]; do n=$((n + 1)); /bin/sleep 0.05; done; /bin/sleep 0.3; device "$W/s/devices/$PAD" input-gaming no -50 ) &
+    pad_pair now; r=$?; wait; [ $r = 0 ] && said "pair $PAD"
+}
+check "a controller first heard in another mode is found once it changes" other_mode
+replug() { # replug WHILE: the adapter replaced once the log has WHILE
+    ( n=0; until [ $n -ge 100 ] || grep -q "$1" "$W/s/log"; do n=$((n + 1)); /bin/sleep 0.05; done
+      mv "$W/s/adapters/hci0" "$W/s/adapters-old"; mkdir "$W/s/adapters/hci0"; rm -f "$W/s/hang"; device "$W/s/heard/$PAD" input-gaming no -50 ) &
+}
+replugged_searching() {
+    fresh; replug 'scan on'; pad_pair now; r=$?; wait
+    [ $r = 0 ] && grep -q 'starting over' "$W/s/out" && said "pair $PAD" && [ "$(cat "$W/s/pairable")" = no ]
+}
+check "the adapter replugged during a search starts it over" replugged_searching
+replugged_pairing() {
+    fresh; device "$W/s/heard/$PAD" input-gaming no -50; : > "$W/s/hang"; replug '^pair '; pad_pair now; r=$?; wait
+    [ $r = 0 ] && grep -q 'starting over' "$W/s/out" && [ "$(grep -c "^pair $PAD" "$W/s/log")" = 2 ] && [ "$(cat "$W/s/pairable")" = no ]
+}
+check "and while a controller is being paired" replugged_pairing
 second_try() {
     fresh; device "$W/s/heard/$PAD" input-gaming no -50; echo 1 > "$W/s/refuse"
     pad_pair now && [ "$(grep -c "^pair $PAD" "$W/s/log")" = 2 ] && grep -q 'pairing failed; still looking' "$W/s/out"
@@ -143,10 +170,10 @@ closes() { # its session gone, with the box pairable
     fresh; : > "$W/s/dies"; ! pad_pair now && [ "$(cat "$W/s/pairable")" = no ] && said 'one-shot pairable off'
 }
 check "the box isn't left pairable when bluetoothctl goes away" closes
-others() { # asked about once
-    fresh; device "$W/s/heard/$KBD" input-keyboard no -40; ! pad_pair now 2 && [ "$(grep -c "$KBD" "$W/s/infos")" = 1 ]
+others() { # (2 s of rounds of about 0.1 s here)
+    fresh; device "$W/s/heard/$KBD" input-keyboard no -40; ! pad_pair now 2 && [ "$(grep -c "$KBD" "$W/s/infos")" -lt 12 ]
 }
-check "a device known not to be a controller is asked about only once" others
+check "a device known not to be a controller is asked about only now and then" others
 one_at_a_time() {
     fresh; mkdir -p "$W/s/run"
     ( flock 9; exec /bin/sleep 3 ) 9> "$W/s/run/lock" & /bin/sleep 0.5

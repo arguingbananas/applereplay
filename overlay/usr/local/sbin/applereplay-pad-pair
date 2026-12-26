@@ -41,6 +41,8 @@ info_has() { ctl info "$1" | grep -q "^[[:space:]]*$2"; }
 # Whether the kernel has the controller as an input device: what the game sees.
 # bluetoothd can say "Connected: no" of one that called in while it searched.
 in_use() { grep -qix "U: Uniq=$1" "$INPUTS"; }
+# The adapter by its entry in /sys, which is a new one after a replug.
+adapter() { ls -diL "$ADAPTERS"/hci* 2>/dev/null; }
 known_pad() {
     for m in $(ctl devices | macs); do
         info_has "$m" 'Paired: yes' && info_has "$m" 'Icon: input-gaming' && return 0
@@ -55,11 +57,12 @@ flock -n 9 || { echo "already looking for a controller"; exit 0; }
 # bluetoothd starts when the adapter appears; give both a moment. (Asked while
 # there is no adapter, bluetoothctl waits for bluetoothd until it is stopped.)
 i=0 start=$(now)
-until ls -d "$ADAPTERS"/hci* > /dev/null 2>&1 && ctl show | grep -q 'Powered: yes'; do
+until [ -n "$(adapter)" ] && ctl show | grep -q 'Powered: yes'; do
     i=$((i + 1))
     [ "$i" -lt 15 ] && [ $(($(now) - start)) -lt 30 ] || { echo "no Bluetooth adapter: plug one into a USB port" >&2; exit 1; }
     sleep 1
 done
+adapter=$(adapter)
 
 if [ "$1" = plugged ] && [ "$(now)" -lt "$BOOT_SECONDS" ] && known_pad; then
     echo "a controller is already paired; to pair another, plug the adapter in again"
@@ -98,7 +101,7 @@ finish() {
     # The session may have been gone already (systemd stops it with this): the
     # box must not stay pairable.
     i=0
-    while ctl show | grep -q 'Pairable: yes' && [ "$i" -lt 3 ]; do
+    while [ -n "$(adapter)" ] && ctl show | grep -q 'Pairable: yes' && [ "$i" -lt 3 ]; do
         ctl pairable off > /dev/null
         i=$((i + 1))
     done
@@ -108,17 +111,28 @@ trap finish EXIT
 trap 'exit 1' HUP INT TERM
 trap '' PIPE
 
+# The adapter went, and perhaps came back: bluetoothd stopped with it, so this
+# search is dead, and the one udev asked for on its return didn't start beside
+# it. Start over (which waits a little for an adapter, and gives up without).
+start_over_if_replugged() {
+    [ "$(adapter)" != "$adapter" ] || return 0
+    echo "the adapter was unplugged: starting over"
+    finish
+    trap - EXIT
+    exec sh "$0" now
+}
+
 failures() { grep -ac 'Failed to pair' "$RUN/out"; }
 pair() { # MAC
     say 'scan off'
     pairable on || { echo "$1: can't make the box pairable" >&2; return 1; }
     failed=$(failures)
     say "pair $1"
-    i=0
+    started=$(now)
     # Bonded, not just paired: the key is saved, or it couldn't connect again.
     until info_has "$1" 'Bonded: yes'; do
-        i=$((i + 1))
-        if [ "$i" -ge "$SECONDS_TO_PAIR" ] || [ "$(failures)" -gt "$failed" ]; then
+        start_over_if_replugged
+        if [ $(($(now) - started)) -ge "$SECONDS_TO_PAIR" ] || [ "$(failures)" -gt "$failed" ]; then
             echo "$1: pairing failed; still looking"
             pairable off
             ctl remove "$1" > /dev/null
@@ -131,6 +145,7 @@ pair() { # MAC
     # Pairing may end with the controller disconnected: call it.
     i=0
     until in_use "$1"; do
+        start_over_if_replugged
         i=$((i + 1))
         [ "$i" -le 8 ] || { echo "$1: paired, but it didn't connect: switch it off and on"; return 0; }
         ctl connect "$1" > /dev/null
@@ -148,23 +163,29 @@ for m in $(ctl devices | macs); do in_use "$m" && before="$before $m"; done
 echo "looking for a controller in pairing mode for $SECONDS_TO_LOOK seconds"
 end=$(($(now) + SECONDS_TO_LOOK))
 say 'scan on'
-others=   # not controllers, and known to be so: not asked about again
-known=0
+others=   # not controllers, so not asked about again for a while
+known=0 round=0
 while [ "$(now)" -lt "$end" ]; do
+    # (For a while: a pad with several modes can start as something else.)
+    round=$((round + 1))
+    [ $((round % 8)) -ne 0 ] || others=
     for m in $(ctl devices | macs); do
         # A known one switched on instead of put in pairing mode has connected
         # by itself. Stop: searching on would only slow the game's radio.
         [ "$(now)" -lt "$end" ] || break
+        start_over_if_replugged
         case " $before $others " in
         *" $m "*) continue ;;
         *) in_use "$m" && { echo "$m: known, and connected by itself"; exit 0; } ;;
         esac
         about=$(ctl info "$m")
         # Heard in this search (RSSI), and a controller.
-        case $about in
-        *Icon:\ input-gaming*) ;;
-        *Icon:*) others="$others $m"; continue ;;
-        *) continue ;;
+        # Every Icon line, at the start of a line: a name can say anything.
+        icon=$(echo "$about" | sed -n 's/^[[:space:]]*Icon: //p' | sort -u)
+        case $icon in
+        input-gaming) ;;
+        '') continue ;;
+        *) others="$others $m"; continue ;;
         esac
         echo "$about" | grep -q '^[[:space:]]*RSSI:' || continue
         if echo "$about" | grep -q '^[[:space:]]*Paired: yes'; then
@@ -184,6 +205,7 @@ while [ "$(now)" -lt "$end" ]; do
         say 'scan on'
         break
     done
+    start_over_if_replugged
     sleep 2
 done
 echo "no controller found; to look again, plug the adapter in again or hold the Apple Remote's centre button for 5 seconds"

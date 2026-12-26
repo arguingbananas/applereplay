@@ -1,7 +1,8 @@
 # Shared helpers for tests/*.sh; tests/run sources this first.
 #   check "what it shows" command...   passes if the command succeeds (and
 #                                      returns non-zero if it doesn't)
-#   skip "why"                         skips the rest of this file
+#   skip "why"                         skips the rest of this file (what failed
+#                                      before it still counts)
 #   box command...                     runs a command on the Apple TV
 PROJECT=$(cd "$TESTS/.." && pwd)
 SCRATCH=${TEST_SCRATCH:-$PROJECT/out/test}  # another, to run two at once
@@ -72,7 +73,8 @@ joystick_setup() {
 
 skip() {
     echo "  skip  $*"
-    exit 0
+    finish
+    exit
 }
 
 finish() {
