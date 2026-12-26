@@ -41,6 +41,9 @@ for f in \
     install -D -m $mode "$SHARED/$f" "$T/$f"
 done
 chmod 440 "$T/etc/sudoers.d/apple"
+# This system has no Bluetooth yet, so holding the remote's centre button does
+# nothing here (on Debian it looks for a wireless controller).
+sed -i '/remote-hold/d' "$T/etc/triggerhappy/triggers.d/applereplay-remote.conf"
 install -D -m 755 "$REPO/tools/fps" "$T/usr/local/bin/fps"
 
 # The kernel has no IPv6, so nftables has no "inet" tables and there are no

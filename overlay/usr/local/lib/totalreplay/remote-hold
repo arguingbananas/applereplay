@@ -1,0 +1,18 @@
+#!/bin/sh
+# The Apple Remote's centre button held for 3 seconds looks for a wireless
+# controller to pair (people are told 5: nothing on the screen counts for them,
+# and one let go at 5 did nothing when it took 5). triggerhappy (as apple) runs "remote-hold down" when it
+# is pressed and "remote-hold up" when it is let go.
+MARK=${REMOTE_HOLD_MARK:-/tmp/applereplay-remote-hold}
+case ${1:-} in
+down)
+    echo $$ > "$MARK"
+    sleep "${REMOTE_HOLD_SECONDS:-3}"
+    # Still the same press: letting go removes the mark, a new press rewrites it.
+    [ "$(cat "$MARK" 2>/dev/null)" = $$ ] || exit 0
+    rm -f "$MARK"
+    exec sudo systemctl start --no-block applereplay-pad-pair@now.service
+    ;;
+up) rm -f "$MARK" ;;
+*) echo "usage: remote-hold down|up" >&2; exit 2 ;;
+esac

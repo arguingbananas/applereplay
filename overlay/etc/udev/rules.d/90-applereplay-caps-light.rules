@@ -1,0 +1,5 @@
+# The Caps Lock light belongs to X, which has Caps Lock on from the start. The
+# kernel's own console also drives it (the LED's trigger "kbd-capslock"), and
+# sets every keyboard's light to the console's Caps Lock, which is off, each
+# time one more keyboard appears, as a Bluetooth adapter's pretend one does.
+ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*::capslock", ATTR{trigger}="none"

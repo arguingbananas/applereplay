@@ -12,7 +12,7 @@ tar -x -f "$PROJECT/out/rootfs.tar" -C "$T/root" --wildcards \
     ./etc/ssh/sshd_config.d ./etc/systemd/system ./etc/modprobe.d ./etc/nftables.conf ./etc/plymouth \
     ./usr/share/plymouth/themes/applereplay/BootLogo.png ./usr/lib/systemd/system-shutdown \
     './home/apple/.ssh/authorized_keys' './usr/local/bin/*' './usr/local/sbin/*' './usr/local/lib/totalreplay/*' \
-    ./usr/bin/hda-verb ./usr/sbin/thd ./etc/triggerhappy ./etc/udev/rules.d './boot/vmlinuz-*' ./var/lib/dpkg/status \
+    ./usr/bin/hda-verb ./usr/sbin/thd ./usr/libexec/bluetooth/bluetoothd ./usr/bin/bluetoothctl ./etc/bluetooth ./etc/triggerhappy ./etc/udev/rules.d './boot/vmlinuz-*' ./var/lib/dpkg/status \
     ./etc/network ./etc/sysctl.d ./etc/dhcpcd.conf ./usr/sbin/dhcpcd ./sbin/dhclient ./usr/sbin/dhclient ./usr/sbin/wpa_supplicant ./usr/sbin/iw ./usr/lib/firmware/b43 2>/dev/null
 R=$T/root
 
@@ -137,6 +137,18 @@ check "the Apple Remote's buttons become keys for linapple (triggerhappy, receiv
         ev=${k%%:*}; act=${k#*:}
         grep -E "^${ev%% *} +${ev#* } DISPLAY=:0 xdotool $act\$" "$t" >/dev/null || { echo "no trigger: $k"; exit 1; }
     done'
+# Wireless controllers: bluetoothd runs only its input parts and starts when an
+# adapter appears, which also looks for a controller; no host may pair by itself.
+check "Bluetooth is there for game controllers only (bluez, input plugins, a search when an adapter is plugged in)" sh -c '
+    [ -x usr/libexec/bluetooth/bluetoothd ] && [ -x usr/bin/bluetoothctl ] &&
+    [ -L etc/systemd/system/bluetooth.target.wants/bluetooth.service ] &&
+    grep -qx "ExecStart=/usr/libexec/bluetooth/bluetoothd --plugin=input,hog,policy" etc/systemd/system/bluetooth.service.d/applereplay.conf &&
+    grep -q "^ACTION==\"add\", SUBSYSTEM==\"bluetooth\".*applereplay-pad-pair@plugged.service" etc/udev/rules.d/99-applereplay-bluetooth.rules &&
+    grep -q "leds.*capslock.*trigger}=\"none\"" etc/udev/rules.d/90-applereplay-caps-light.rules &&
+    grep -qx "options btusb enable_autosuspend=0" etc/modprobe.d/applereplay-bluetooth.conf &&
+    [ -x usr/local/sbin/applereplay-pad-pair ] && [ -x usr/local/lib/totalreplay/remote-hold ] &&
+    ! grep -qE "^(ClassicBondedOnly|LEAutoSecurity) *= *false" etc/bluetooth/input.conf &&
+    ! grep -qE "^(JustWorksRepairing *= *(always|confirm)|AlwaysPairable *= *true)" etc/bluetooth/main.conf'
 # plymouthd aborts on DeviceTimeout=0 (an assertion in its timer code), and
 # then there is no splash and the boot messages show.
 check "the boot splash is the applereplay theme, with a device timeout above 0" sh -c '

@@ -61,6 +61,14 @@ a hostile network or for people you don't trust near the box.
   configured). A device posing as a keyboard can type into the game, as a
   keyboard can, and reach nothing else: no account on the box takes a
   password, and the game's session starts over when it ends.
+- **Bluetooth is for game controllers, and only with an adapter plugged in**
+  (the Apple TV has none of its own; without one, nothing runs). Apple Replay
+  can't be found by other devices and doesn't accept pairing (but for the
+  seconds it takes to pair the controller it has found): it does the looking, for two minutes, when someone at the box plugs the adapter in
+  or holds the remote's button, or over SSH, and takes only devices that
+  present themselves as game controllers. A device can lie about that, so pair
+  when nobody you distrust is in radio range. Bluetooth's audio, network and
+  phone services are left out.
 - **Wi-Fi changes nothing else:** the firewall applies to every interface, so
   the box answers the same few things on Wi-Fi as on Ethernet.
 - **What Wi-Fi does add is the radio.** It stays off until a network is set.

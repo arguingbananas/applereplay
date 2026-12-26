@@ -1,0 +1,4 @@
+# A Bluetooth adapter has appeared: look for a game controller to pair (at boot
+# only when none is paired yet; see /usr/local/sbin/applereplay-pad-pair).
+# Adapters only (hci0), not the connections (hci0:12) in the same subsystem.
+ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci[0-9]", TAG+="systemd", ENV{SYSTEMD_WANTS}+="applereplay-pad-pair@plugged.service"
