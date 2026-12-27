@@ -27,6 +27,8 @@ case $1 in
         pairable) [ -e "$S/stuck" ] || { [ "$a" = on ] && echo yes || echo no; } > "$S/pairable.new" && mv "$S/pairable.new" "$S/pairable" ;;
         scan) [ "$a" != on ] || echo "searching, pairable: $(cat "$S/pairable")" >> "$S/log"; [ "$a" != on ] || cp "$S"/heard/* "$D"/ 2>/dev/null ;;
         pair)
+            # As the kernel does: the connection gets an entry beside the adapter's.
+            mkdir -p "$S/adapters/hci0:11"
             n=$(cat "$S/refuse" 2>/dev/null || echo 0)
             if [ -e "$S/hang" ]; then :
             elif [ "$n" -gt 0 ]; then
@@ -74,7 +76,9 @@ finds_one() {
     pad_pair now && said "pair $PAD" && said "trust $PAD" && said "connect $PAD" &&
         grep -q "$PAD: paired and connected" "$W/s/out" && [ ! -e "$W/s/run/in" ]
 }
+no_restart() { ! grep -q 'starting over' "$W/s/out"; }
 check "a controller in pairing mode is paired, trusted and connected" finds_one
+check "and its connection isn't taken for a replugged adapter" no_restart
 never_open() {
     said 'searching, pairable: no' && ! grep -qiE 'pairable: yes|discoverable|default-agent' "$W/s/log" &&
         [ "$(cat "$W/s/pairable")" = no ]
