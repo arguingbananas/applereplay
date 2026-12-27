@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Make a GPT disk image start on a PC with the older BIOS firmware too.
+
+    pc/bios-boot IMAGE boot.img core.img    (pc/mkimage.sh does this)
+    pc/bios-boot /dev/sdX                   the active mark again, on a stick
+
+What grub-install does to a disk, on a file and without root: GRUB's boot.img
+goes into the first sector (its first 440 bytes; the partition table after them
+stays), core.img into the BIOS boot partition, and each is told where the next
+part is. UEFI firmware reads none of it.
+
+Some BIOSes start only a disk with an active partition, and UEFI wants the
+protective one not active: so there is an empty one of its own, as in
+grub-mkrescue's images. "sgdisk -e", which every written stick needs, clears it;
+the second form puts it back, and changes nothing else. It takes only a disk
+with this image's BIOS boot partition.
+"""
+import os
+import struct
+import sys
+import uuid
+
+if sys.version_info < (3, 11):
+    sys.exit("bios-boot: needs Python 3.11 or newer (this is %d.%d)" % sys.version_info[:2])
+
+SECTOR = 512
+BIOS_BOOT = uuid.UUID("21686148-6449-6e6f-744e-656564454649")
+OURS = uuid.UUID("9c1d6a34-6b0e-4d57-8a53-4b1f6c0f5a04")    # as in mkimage.sh
+# Places in GRUB's images (its include/grub/i386/pc/boot.h).
+CODE_END = 440              # then the disk's number and the partition table
+KERNEL_SECTOR = 0x5C        # boot.img: where core.img starts
+DRIVE_CHECK = 0x66          # boot.img: two bytes; see below
+BLOCKLIST = SECTOR - 12     # core.img's first sector: start, length, segment
+
+
+def die(message):
+    sys.exit("bios-boot: " + message)
+
+
+def bios_partition(disk):
+    """The first and last sector of this image's BIOS boot partition."""
+    disk.seek(SECTOR)
+    header = disk.read(92)
+    if header[:8] != b"EFI PART":
+        die("no GPT")
+    table, count, size = struct.unpack_from("<QII", header, 72)
+    disk.seek(table * SECTOR)
+    for _ in range(count):
+        entry = disk.read(size)
+        if entry[:32] == BIOS_BOOT.bytes_le + OURS.bytes_le:
+            return struct.unpack_from("<QQ", entry, 32)
+    die("this isn't a stick with the 64-bit PC version (no BIOS boot partition of its)")
+
+
+def first_sector(disk, code=None):
+    """Write the first sector: the active mark, and the code when given."""
+    disk.seek(0)
+    mbr = bytearray(disk.read(SECTOR))
+    if mbr[510:] != b"\x55\xaa" or mbr[450] != 0xEE:
+        die("no protective partition table")
+    if code:
+        mbr[:CODE_END] = code[:CODE_END]
+    mbr[462:478] = struct.pack("<B3sB3sII", 0x80, bytes(3), 0, bytes(3), 0, 1)
+    disk.seek(0)
+    disk.write(mbr)
+    disk.flush()
+    os.fsync(disk.fileno())
+
+
+def main():
+    if len(sys.argv) == 2:
+        with open(sys.argv[1], "r+b") as disk:
+            bios_partition(disk)
+            first_sector(disk)
+        return
+    if len(sys.argv) != 4:
+        die("usage: bios-boot IMAGE boot.img core.img, or bios-boot /dev/sdX")
+    with open(sys.argv[2], "rb") as f:
+        boot = bytearray(f.read())
+    with open(sys.argv[3], "rb") as f:
+        core = bytearray(f.read())
+    if len(boot) != SECTOR or boot[510:] != b"\x55\xaa" or len(core) <= SECTOR:
+        die("these aren't GRUB's boot.img and core.img")
+    core += bytes(-len(core) % SECTOR)
+    with open(sys.argv[1], "r+b") as disk:
+        first, last = bios_partition(disk)
+        sectors = len(core) // SECTOR
+        if sectors > last - first + 1:
+            die("core.img doesn't fit its partition")
+        struct.pack_into("<Q", boot, KERNEL_SECTOR, first)
+        # As grub-install does for a hard disk: a BIOS that hands over the
+        # wrong drive number (0 for the first hard disk) is put right.
+        boot[DRIVE_CHECK:DRIVE_CHECK + 2] = b"\x90\x90"
+        _, length, segment = struct.unpack_from("<QHH", core, BLOCKLIST)
+        if segment != 0x820 or length != sectors - 1:
+            die("core.img's list of sectors isn't as expected")
+        struct.pack_into("<Q", core, BLOCKLIST, first + 1)
+
+        disk.seek(first * SECTOR)
+        disk.write(core)
+        first_sector(disk, boot)
+
+
+main()

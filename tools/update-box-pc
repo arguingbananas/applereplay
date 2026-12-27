@@ -181,6 +181,7 @@ tidy() {
 
 bootnext() {
     g=8be4df61-93ca-11d2-aa0d-00e098032b8c
+    [ -d "$EFIVARS" ] || fail "this PC started the older BIOS way, and a BIOS can't be told what to start next"
     n=$(od -An -tx1 "$EFIVARS/BootCurrent-$g" 2>/dev/null | tr -d ' \n' | cut -c9-12)
     [ ${#n} = 4 ] || fail "the firmware doesn't say which entry it started"
     # The attributes (kept, boot services, runtime), then the entry's number,

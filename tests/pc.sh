@@ -1,7 +1,7 @@
 # The 64-bit PC version (pc/): which files it shares with the Apple TV, its
 # choice of sound output, the image if one is built, and with TEST_QEMU=1 that
-# it boots to Total Replay on UEFI firmware, Secure Boot off and on, and that
-# tools/update-box updates it.
+# it boots to Total Replay on UEFI firmware, Secure Boot off and on, and on an
+# older PC with a BIOS, and that tools/update-box updates it.
 PC=$PROJECT/out/pc
 T=$SCRATCH/pc
 rm -rf "$T"
@@ -76,7 +76,7 @@ check "sound-output writes ~/.asoundrc and turns the digital outputs on" sound_w
 
 [ -f "$PC/applereplay-pc.img" ] || skip "the image (pc/build.sh, pc/mkimage.sh make it)"
 check "the image is newer than what it is made from" sh -c '
-    cd "$0" && n=$(git ls-files pc/build.sh pc/stage-overlay pc/grub.cfg pc/customize.sh pc/mkimage.sh pc/shared-overlay pc/overlay pc/splash-animation.script \
+    cd "$0" && n=$(git ls-files pc/build.sh pc/stage-overlay pc/grub.cfg pc/customize.sh pc/mkimage.sh pc/bios-boot pc/shared-overlay pc/overlay pc/splash-animation.script \
         overlay/usr/share/plymouth patches tools/fps logo/make-logo.py |
         xargs -d "\n" sh -c "r=\$1; shift; find \"\$@\" -prune -newer \"\$r\"" sh out/pc/applereplay-pc.img)
     [ -z "$n" ] || { echo "changed since: $n"; exit 1; }' "$PROJECT"
@@ -101,6 +101,38 @@ check "the stick's EFI partition: shim, GRUB and its configuration, kernel and i
     i=/work/out/pc/applereplay-pc.img@@1M
     for f in EFI/BOOT/BOOTX64.EFI EFI/BOOT/grubx64.efi vmlinuz initrd.img; do mtype -i $i ::/$f | head -c 4 | grep -q . || { echo "no $f"; exit 1; }; done
     r=$(mtype -i $i ::/EFI/debian/grub.cfg | sed -n "s/.*root=PARTUUID=\([^ ]*\).*/\1/p") && [ -n "$r" ] && sgdisk -i 2 /work/out/pc/applereplay-pc.img | grep -qi "unique GUID: $r"'
+
+# The first sector's code and the BIOS boot partition, as GRUB's own files have
+# them but for the places bios-boot fills in; and after the image is on a larger
+# stick, "sgdisk -e" has moved the second partition table to its end, and
+# bios-boot has put back the active mark that clears.
+bios_parts() {
+    "$PROJECT/env/run" python3 -I - "$1" <<'P'
+import struct, sys
+d = open("/work/out/" + sys.argv[1], "rb").read(1 << 20)
+boot = open("/work/out/pc/efi/boot.img", "rb").read()
+core = open("/work/out/pc/efi/core.img", "rb").read()
+at = struct.unpack_from("<Q", d, 0x5C)[0]
+assert at == 34, "core.img is looked for at sector %d" % at
+assert d[:0x5C] == boot[:0x5C] and d[0x68:440] == boot[0x68:440] and d[510:512] == b"\x55\xaa", "boot.img"
+part = d[at * 512:at * 512 + len(core)]
+assert part[:500] == core[:500] and part[512:] == core[512:], "core.img"
+assert struct.unpack_from("<Q", part, 500)[0] == at + 1, "core.img's second sector"
+assert [d[446 + 16 * n] for n in range(4)] == [0, 0x80, 0, 0], "the active entry is its own, not the protective one"
+assert d[450] == 0xEE, "the protective entry"
+P
+}
+bios_written() {
+    head -c 1M "$PC/applereplay-pc.img" > "$T/stick" && truncate -s 16G "$T/stick" &&
+        "$PROJECT/env/run" sgdisk -e "/work/out/test/pc/stick" > /dev/null 2>&1 &&
+        "$PROJECT/pc/bios-boot" "$T/stick" && bios_parts test/pc/stick || return 1
+    # No other disk is touched: one with another BIOS boot partition, one with none.
+    truncate -s 8M "$T/other" && "$PROJECT/env/run" sgdisk -a 1 -n 1:34:2047 -t 1:EF02 /work/out/test/pc/other > /dev/null || return 1
+    cp "$T/other" "$T/other.before"
+    ! "$PROJECT/pc/bios-boot" "$T/other" 2> /dev/null && cmp "$T/other" "$T/other.before" && ! "$PROJECT/pc/bios-boot" /dev/zero 2> /dev/null
+}
+check "GRUB for an older PC's BIOS is in the first sector and its own partition" bios_parts pc/applereplay-pc.img
+check "and still is on a larger stick, written as pc/mkimage.sh says" bios_written
 
 check "a USB device that doesn't answer holds the others back for seconds, not minutes" "$PROJECT/env/run" sh -c '
     mtype -i /work/out/pc/applereplay-pc.img@@1M ::/EFI/debian/grub.cfg | grep -q "^linux .* usbcore.initial_descriptor_timeout=1000\b"'
@@ -170,3 +202,16 @@ check "and puts them back" sh -c '"$0" overlay applereplay-pc.local && "$0" over
 check "update-box kernel starts it with the new initramfs, saves kept" new_kernel_files
 check "and its rollback with the one before" sh -c '"$0" kernel --rollback applereplay-pc.local' "$PROJECT/tools/update-box" && check "which is the image's own" sh -c '[ "$1" = "initrd /initrd.img" ]' sh "$(starts)"
 check "no service failed after all that" vm '! systemctl --failed --plain --no-legend | grep .'
+check "it switches off" off
+
+# An older PC: BIOS firmware, a Core 2, USB 2 (QEMU_BIOS in pc/qemu.sh).
+export QEMU_BIOS=1
+check "it boots on a BIOS, with a processor from 2007" up 0 1 || return 1
+check "and it is a BIOS" vm '[ ! -e /sys/firmware/efi ]'
+check "no service failed there" vm '! systemctl --failed --plain --no-legend | grep .'
+check "it draws 60 frames a second there" vm 'sudo fps 10 | grep -qE "median (59|6[01])"'
+check "update-box sees changed and missing files there" behind
+check "update-box puts them back, and kernel starts it with the new initramfs" sh -c '"$0" overlay applereplay-pc.local' "$PROJECT/tools/update-box" && check "saves kept" new_kernel_files
+check "and its rollback with the one before" sh -c '"$0" kernel --rollback applereplay-pc.local' "$PROJECT/tools/update-box" && check "which is the image's own" sh -c '[ "$1" = "initrd /initrd.img" ]' sh "$(starts)"
+check "and it switches off" off
+unset QEMU_BIOS
