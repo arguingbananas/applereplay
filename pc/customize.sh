@@ -72,6 +72,9 @@ systemctl enable ssh.service avahi-daemon.service systemd-timesyncd.service netw
     nftables.service applereplay-splash-end.service applereplay-wifi.service
 systemctl mask apt-daily.timer apt-daily-upgrade.timer plymouth-quit.service plymouth-quit-wait.service
 systemctl disable wpa_supplicant.service 2>/dev/null || true
+# Its own service is for the Apple Remote, which a PC hasn't got; each
+# controller starts one for its buttons (applereplay-pad-keys@.service).
+systemctl disable triggerhappy.service triggerhappy.socket 2>/dev/null || true
 
 echo "== boot loader (Debian's signed shim and GRUB, so Secure Boot can stay on)"
 # Only their .efi files, for the stick's EFI partition: nothing on the PC ever

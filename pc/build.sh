@@ -26,7 +26,7 @@ ifupdown dhcpcd-base iproute2 iputils-ping openssh-server wpasupplicant iw
 avahi-daemon libnss-mdns systemd-timesyncd sudo nftables
 less nano procps pciutils usbutils evtest alsa-utils
 xserver-xorg-core xserver-xorg-legacy xserver-xorg-input-libinput xinit xdotool
-bluez
+bluez triggerhappy
 libsdl2-2.0-0 libzip5
 build-essential cmake pkg-config imagemagick
 libzip-dev zlib1g-dev libsdl2-dev

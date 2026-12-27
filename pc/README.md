@@ -21,12 +21,12 @@ Secure Boot switched on, Wi-Fi, wireless controllers and the power button.
 | Picture | the firmware's frame buffer | the kernel's graphics driver, at the TV's own mode |
 | Sound | the one HDMI output | the output whose TV says it takes sound (`sound-output`) |
 | Boot picture | the logo, still | its own, moving: `pc/splash-animation.script` |
-| Remote | the Apple Remote | none: keyboard or game controller |
+| Remote | the Apple Remote | none: keyboard or game controller, which works the menu too |
 | Name on the network | applereplay.local | applereplay-pc.local |
 | Switching off | pull the plug when it says so | the power button |
 
 linapple (pin and patches), Total Replay, the session, Wi-Fi,
-wireless controllers, the firewall and SSH are the same files:
+wireless controllers, their menu buttons, the firewall and SSH are the same files:
 `pc/shared-overlay` lists what is taken from `../overlay`, and `pc/overlay` has
 the rest. The PC's own disk is never mounted or written.
 

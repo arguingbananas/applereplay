@@ -350,6 +350,25 @@ on this page is still the one to use; this one is for trying, on a spare stick.
 [`pc/`](pc/README.md) builds a USB stick that starts the same games box on an
 ordinary 64-bit PC with UEFI firmware. So far it has run on one real PC.
 
+## Which version has what
+
+As of 2026-12-26. "Built" means it is in the image but hasn't been tried on the
+real thing.
+
+| | Apple TV (Debian, the released one) | Apple TV (Buildroot) | 64-bit PC |
+|---|---|---|---|
+| Wired game controller | yes | yes | yes |
+| Wireless game controller | yes, since 1.0.5 | built | yes |
+| Controller buttons for Total Replay's menu | yes, since 1.0.5 | built | built |
+| Apple Remote | yes | yes | no receiver |
+| Wi-Fi | yes | yes | built |
+| Moving boot picture | no | no | yes |
+| Switching off | pull the plug when it says so | the same | the power button |
+| Updates that keep the saves (`tools/update-box`) | yes | yes | no: write the stick again |
+| Weekly check for vulnerabilities | yes | yes | no |
+
+"Since 1.0.5" is in main, not in a release yet.
+
 ## Working on this with Claude Code
 
 The project was built with [Claude Code](https://claude.com/claude-code) (see

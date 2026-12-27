@@ -90,6 +90,10 @@ check "no compiler, and none of the Apple TV's own parts" sh -c '
     for f in etc/systemd/system/applereplay-fb-wc.service etc/systemd/system/applereplay-hdmi-audio.service etc/asound.conf \
         usr/lib/systemd/system-shutdown/applereplay-safe-to-turn-off etc/initramfs-tools/conf.d/applereplay-modules; do [ ! -e "$0/$f" ] || { echo "$f"; exit 1; }; done' "$R"
 check "a controller is the joystick, the keypad its fallback" joystick_setup "$R"
+check "a controller's spare buttons work the menu, by a triggerhappy of its own and no other" sh -c '
+    grep -qx "Package: triggerhappy" "$0/var/lib/dpkg/status" && [ -x "$0/usr/local/lib/totalreplay/pad-select" ] && [ -e "$0/etc/triggerhappy/pad-keys.conf" ] &&
+    [ -e "$0/etc/systemd/system/applereplay-pad-keys@.service" ] && [ -e "$0/etc/udev/rules.d/99-applereplay-pad-keys.rules" ] &&
+    ! grep -qv "^#" "$0/etc/udev/rules.d/60-triggerhappy.rules" && ! find "$0/etc/systemd/system" -name "triggerhappy.*" | grep .' "$R"
 check "the stick's EFI partition: shim, GRUB and its configuration, kernel and initramfs" "$PROJECT/env/run" sh -c '
     i=/work/out/pc/applereplay-pc.img@@1M
     for f in EFI/BOOT/BOOTX64.EFI EFI/BOOT/grubx64.efi vmlinuz initrd.img; do mtype -i $i ::/$f | head -c 4 | grep -q . || { echo "no $f"; exit 1; }; done
