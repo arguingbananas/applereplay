@@ -20,7 +20,10 @@ ROOT_FSUUID=9c1d6a34-6b0e-4d57-8a53-4b1f6c0f5a03
 
 # rootdelay isn't needed: initramfs-tools waits for the stick. gpt_auto=0:
 # systemd must mount nothing by itself, least of all from the PC's own disk.
-KERNEL_FLAGS="root=PARTUUID=$ROOT_PARTUUID ro net.ifnames=0 consoleblank=0 systemd.gpt_auto=0 quiet splash loglevel=3 systemd.show_status=false udev.log_level=3 rd.udev.log_level=3 vt.global_cursor_default=0"
+# usbcore: 1 s for a USB device's first answer, not 5. Devices behind one hub are
+# set up in turn, and one that never answers (a Bluetooth adapter's pretend
+# keyboard) held the adapter itself back for 2 minutes.
+KERNEL_FLAGS="root=PARTUUID=$ROOT_PARTUUID ro net.ifnames=0 consoleblank=0 systemd.gpt_auto=0 quiet splash loglevel=3 systemd.show_status=false udev.log_level=3 rd.udev.log_level=3 vt.global_cursor_default=0 usbcore.initial_descriptor_timeout=1000"
 
 die() { echo "pc/mkimage.sh: $*" >&2; exit 1; }
 for f in rootfs.tar boot/vmlinuz boot/initrd.img boot/efi.tar; do

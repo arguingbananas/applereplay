@@ -99,6 +99,9 @@ check "the stick's EFI partition: shim, GRUB and its configuration, kernel and i
     for f in EFI/BOOT/BOOTX64.EFI EFI/BOOT/grubx64.efi vmlinuz initrd.img; do mtype -i $i ::/$f | head -c 4 | grep -q . || { echo "no $f"; exit 1; }; done
     r=$(mtype -i $i ::/EFI/debian/grub.cfg | sed -n "s/.*root=PARTUUID=\([^ ]*\).*/\1/p") && [ -n "$r" ] && sgdisk -i 2 /work/out/pc/applereplay-pc.img | grep -qi "unique GUID: $r"'
 
+check "a USB device that doesn't answer holds the others back for seconds, not minutes" "$PROJECT/env/run" sh -c '
+    mtype -i /work/out/pc/applereplay-pc.img@@1M ::/EFI/debian/grub.cfg | grep -q "^linux .* usbcore.initial_descriptor_timeout=1000\b"'
+
 [ "${TEST_QEMU:-}" ] || skip "booting it (set TEST_QEMU=1; it needs env/get-qemu.sh)"
 QEMU_PORT=${QEMU_PORT:-2223}
 export QEMU_PORT

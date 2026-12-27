@@ -10,8 +10,7 @@ Tiny on a 1080p TV over HDMI (2026-12-26): picture, sound, a wired Xbox
 controller and the moving boot picture were all fine, at 60 frames a second with
 the processor 96% idle. From power-on to Total Replay took about 53 seconds, 22
 of them the PC's own firmware, from a slow stick. A wireless Xbox controller,
-its menu buttons and switching off with the power button worked too; after a
-cold start the wireless controller could take about two minutes to connect.
+its menu buttons and switching off with the power button worked too.
 Not tried on a real PC yet: Secure Boot switched on, and Wi-Fi.
 
 ## How it differs from the Apple TV version
