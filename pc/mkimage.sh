@@ -18,27 +18,23 @@ BOOT_PARTUUID=9c1d6a34-6b0e-4d57-8a53-4b1f6c0f5a01
 ROOT_PARTUUID=9c1d6a34-6b0e-4d57-8a53-4b1f6c0f5a02
 ROOT_FSUUID=9c1d6a34-6b0e-4d57-8a53-4b1f6c0f5a03
 
-# rootdelay isn't needed: initramfs-tools waits for the stick. gpt_auto=0:
-# systemd must mount nothing by itself, least of all from the PC's own disk.
-# usbcore: 1 s for a USB device's first answer, not 5. Devices behind one hub are
-# set up in turn, and one that never answers (a Bluetooth adapter's pretend
-# keyboard) held the adapter itself back for 2 minutes.
-KERNEL_FLAGS="root=PARTUUID=$ROOT_PARTUUID ro net.ifnames=0 consoleblank=0 systemd.gpt_auto=0 quiet splash loglevel=3 systemd.show_status=false udev.log_level=3 rd.udev.log_level=3 vt.global_cursor_default=0 usbcore.initial_descriptor_timeout=1000"
-
 die() { echo "pc/mkimage.sh: $*" >&2; exit 1; }
 for f in rootfs.tar boot/vmlinuz boot/initrd.img boot/efi.tar; do
     [ -f "$OUT/$f" ] || die "missing out/pc/$f, run pc/build.sh first"
 done
 
+# The boot flags are pc/grub.cfg's, which tools/update-box kernel uses too.
+# rootdelay isn't needed: initramfs-tools waits for the stick. gpt_auto=0:
+# systemd must mount nothing by itself, least of all from the PC's own disk.
+# usbcore: 1 s for a USB device's first answer, not 5. Devices behind one hub are
+# set up in turn, and one that never answers (a Bluetooth adapter's pretend
+# keyboard) held the adapter itself back for 2 minutes.
 # Debian's signed GRUB looks for its configuration in EFI/debian on the
 # partition it was started from.
-cat > "$OUT/grub.cfg" <<EOF
-set timeout=0
-set gfxpayload=keep
-linux /vmlinuz $KERNEL_FLAGS
-initrd /initrd.img
-boot
-EOF
+kver=$(tar -xOf "$OUT/rootfs.tar" ./etc/applereplay-release | sed -n 's/^KERNEL=//p')
+[ -n "$kver" ] || die "out/pc/rootfs.tar doesn't say which kernel it has"
+sed -e "s|@KVER@|$kver|" -e "s|@KERNEL@|/vmlinuz|" -e "s|@INITRD@|/initrd.img|" \
+    -e "s|@ROOT@|$ROOT_PARTUUID|" "$HERE/grub.cfg" > "$OUT/grub.cfg"
 
 for f in $NAME.img $NAME.bmap boot.fat root.ext4; do rm -f "${OUT:?}/$f"; done
 "$REPO/env/run" sh -eu -c "

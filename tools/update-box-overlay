@@ -45,7 +45,12 @@ act() {  # act PLANFILE
     if grep -q '^daemon-reload ' "$plan"; then systemctl daemon-reload; fi
     if grep -q '^udev ' "$plan"; then udevadm control --reload; fi
     if grep -q '^journald ' "$plan"; then systemctl restart systemd-journald; fi
-    if grep -q '^triggerhappy ' "$plan"; then systemctl restart triggerhappy; fi
+    if grep -q '^triggerhappy ' "$plan"; then
+        # Only where it runs: the 64-bit PC has it switched off (no remote).
+        ! systemctl is-enabled -q triggerhappy || systemctl restart triggerhappy
+    fi
+    # The 64-bit PC's own initramfs (tools/update-box kernel starts it with it).
+    if grep -q '^initramfs ' "$plan"; then update-initramfs -u > /dev/null; fi
     # enable:NAME, a service the overlay adds: enabled (and started, see
     # below); on a rollback that removed its file, disabled and stopped.
     later=

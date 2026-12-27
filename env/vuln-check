@@ -14,7 +14,8 @@
 #                            such as a running box's (tools/update-box)
 #   env/vuln-check --pc [--all|--record]
 #                            the 64-bit PC image's (pc/, Debian 13); recorded
-#                            as docs/image-packages-pc.status
+#                            as docs/image-packages-pc.status; with --status
+#                            FILE after it, a running PC's
 # Exits 1 when there is something to fix.
 set -eu
 
@@ -23,7 +24,6 @@ OUT=$(dirname "$ENV")/out
 status='' image=$OUT/rootfs.tar suite=bookworm record=docs/image-packages.status
 if [ "${1:-}" = --pc ]; then
     image=$OUT/pc/rootfs.tar suite=trixie record=docs/image-packages-pc.status
-    [ -f "$image" ] || { echo "env/vuln-check: no out/pc/rootfs.tar, run pc/build.sh first" >&2; exit 1; }
     shift
 fi
 if [ "${1:-}" = --status ]; then
@@ -31,7 +31,7 @@ if [ "${1:-}" = --status ]; then
     [ -s "$status" ] || { echo "env/vuln-check: no package list $2" >&2; exit 1; }
     shift 2
 fi
-[ -n "$status" ] || [ -f "$image" ] || { echo "env/vuln-check: no out/rootfs.tar, run ./build.sh first" >&2; exit 1; }
+[ -n "$status" ] || [ -f "$image" ] || { echo "env/vuln-check: no $image, build it first (./build.sh, or pc/build.sh)" >&2; exit 1; }
 only=--only-fixed
 [ "${1:-}" = --all ] && only=
 

@@ -1,0 +1,5 @@
+# As tools/package-swaps, for the 64-bit PC (docs/image-packages-pc.status).
+
+# The stick's filesystem check at the start-up (2026-12-27): Debian 13's
+# smallest system no longer brings it, and the first images lacked it.
++ e2fsprogs

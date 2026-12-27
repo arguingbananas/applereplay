@@ -154,6 +154,12 @@ Architecture: amd64
 Source: dracut
 Version: 106-6
 
+Package: e2fsprogs
+Status: install ok installed
+Architecture: amd64
+Source: e2fsprogs (1.47.2-3)
+Version: 1.47.2-3+b12
+
 Package: evtest
 Status: install ok installed
 Architecture: amd64
@@ -634,6 +640,12 @@ Status: install ok installed
 Architecture: amd64
 Source: expat
 Version: 2.9.0-1~deb13u1
+
+Package: libext2fs2t64
+Status: install ok installed
+Architecture: amd64
+Source: e2fsprogs (1.47.2-3)
+Version: 1.47.2-3+b12
 
 Package: libffi8
 Status: install ok installed
@@ -1258,6 +1270,12 @@ Status: install ok installed
 Architecture: amd64
 Source: sqlite3
 Version: 3.46.1-7+deb13u2
+
+Package: libss2
+Status: install ok installed
+Architecture: amd64
+Source: e2fsprogs (1.47.2-3)
+Version: 1.47.2-3+b12
 
 Package: libssl3t64
 Status: install ok installed

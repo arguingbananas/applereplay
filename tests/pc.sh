@@ -1,6 +1,7 @@
 # The 64-bit PC version (pc/): which files it shares with the Apple TV, its
 # choice of sound output, the image if one is built, and with TEST_QEMU=1 that
-# it boots to Total Replay on UEFI firmware, Secure Boot off and on.
+# it boots to Total Replay on UEFI firmware, Secure Boot off and on, and that
+# tools/update-box updates it.
 PC=$PROJECT/out/pc
 T=$SCRATCH/pc
 rm -rf "$T"
@@ -75,7 +76,7 @@ check "sound-output writes ~/.asoundrc and turns the digital outputs on" sound_w
 
 [ -f "$PC/applereplay-pc.img" ] || skip "the image (pc/build.sh, pc/mkimage.sh make it)"
 check "the image is newer than what it is made from" sh -c '
-    cd "$0" && n=$(git ls-files pc/build.sh pc/customize.sh pc/mkimage.sh pc/shared-overlay pc/overlay pc/splash-animation.script \
+    cd "$0" && n=$(git ls-files pc/build.sh pc/stage-overlay pc/grub.cfg pc/customize.sh pc/mkimage.sh pc/shared-overlay pc/overlay pc/splash-animation.script \
         overlay/usr/share/plymouth patches tools/fps logo/make-logo.py |
         xargs -d "\n" sh -c "r=\$1; shift; find \"\$@\" -prune -newer \"\$r\"" sh out/pc/applereplay-pc.img)
     [ -z "$n" ] || { echo "changed since: $n"; exit 1; }' "$PROJECT"
@@ -113,8 +114,8 @@ vm() {
 }
 qemu=
 trap '[ -z "$qemu" ] || kill $qemu 2>/dev/null' EXIT
-up() { # SECURE_BOOT: start it and wait for linapple
-    SECURE_BOOT=$1 "$PROJECT/pc/qemu.sh" > "$T/qemu-$1.log" 2>&1 &
+up() { # SECURE_BOOT [REBOOTS]: start it and wait for linapple
+    SECURE_BOOT=$1 QEMU_REBOOT=${2:-0} "$PROJECT/pc/qemu.sh" > "$T/qemu-$1.log" 2>&1 &
     qemu=$!
     i=0
     while [ $i -lt 90 ] && ! vm pidof linapple-sdl2 > /dev/null 2>&1; do sleep 2; i=$((i + 1)); done
@@ -137,3 +138,35 @@ echo "  note  $(vm systemd-analyze | head -1)"
 off() { vm 'sudo systemctl poweroff' ; i=0; while [ $i -lt 40 ] && kill -0 $qemu 2>/dev/null; do sleep 1; i=$((i + 1)); done; ! kill -0 $qemu 2>/dev/null; }
 check "poweroff switches it off" off
 check "it boots with Secure Boot on" up 1 && check "and Secure Boot is on" vm 'od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-* | grep -q " 1$"'
+check "and switches off" off
+
+# tools/update-box on it, with the files and boot picture made to differ; the
+# packages are Debian's of the day, so only that the check runs.
+cat > "$T/ssh" <<EOF
+#!/bin/sh
+shift
+exec ssh -F none -i "$PROJECT/out/ssh/totalreplay_ed25519" -o UserKnownHostsFile="$T/known_hosts" -o StrictHostKeyChecking=accept-new \\
+    -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -p $QEMU_PORT apple@127.0.0.1 "\$@"
+EOF
+chmod +x "$T/ssh"
+export UPDATE_BOX_SSH="$T/ssh"
+ub() { "$PROJECT/tools/update-box" "$@" applereplay-pc.local; }
+starts() { vm 'sudo sh -c "mount -o ro /boot/atv; grep ^initrd /boot/atv/EFI/debian/grub.cfg; umount /boot/atv"'; }
+behind() {
+    vm "sudo sh -c 'echo \"# old\" >> /usr/local/lib/totalreplay/pad-select; echo \"# old\" >> /usr/share/plymouth/themes/applereplay/applereplay.script
+        rm /etc/udev/rules.d/99-applereplay-pad-keys.rules; touch /var/games/apple2/a-save'"
+    ub overlay --check > "$T/check"; cat "$T/check"
+    grep -q '^overlay: 3 to install, 0 to delete' "$T/check" && grep -q 'applereplay.script: initramfs' "$T/check"
+}
+new_kernel_files() {
+    a=$(starts) && ub kernel && b=$(starts) && echo "$a -> $b" && [ "$a" != "$b" ] && ub kernel --check | grep -qx 'kernel: up to date' && vm test -e /var/games/apple2/a-save
+}
+check "it boots where a reboot starts it again" up 0 1 || return 1
+check "an image just built is up to date: linapple, files, kernel" sh -c '
+    for c in linapple "overlay --check" "kernel --check"; do "$0" $c applereplay-pc.local | tee /dev/stderr | grep -q "up to date" || exit 1; done' "$PROJECT/tools/update-box"
+check "update-box packages --check works" ub packages --check
+check "update-box sees changed and missing files" behind
+check "and puts them back" sh -c '"$0" overlay applereplay-pc.local && "$0" overlay --check applereplay-pc.local | grep -q "up to date"' "$PROJECT/tools/update-box"
+check "update-box kernel starts it with the new initramfs, saves kept" new_kernel_files
+check "and its rollback with the one before" sh -c '"$0" kernel --rollback applereplay-pc.local' "$PROJECT/tools/update-box" && check "which is the image's own" sh -c '[ "$1" = "initrd /initrd.img" ]' sh "$(starts)"
+check "no service failed after all that" vm '! systemctl --failed --plain --no-legend | grep .'

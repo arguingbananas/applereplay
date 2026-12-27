@@ -1,0 +1,202 @@
+#!/bin/sh
+# The 64-bit PC's boot files, for tools/update-box kernel: run as root on the
+# PC, and by tools/boot-recover on its stick (without root).
+#   update-box-pc state      what the EFI partition boots, one line each:
+#                            installed KVER ID (Debian's newest kernel here,
+#                            and what its files are), live KVER ID, prev
+#                            KVER ID (each "none -" when there is none that
+#                            is whole), cfg SHA256 (of the live grub.cfg with
+#                            its kernel's names taken out), then end
+#   update-box-pc template FILE    the cfg line FILE (pc/grub.cfg) would give
+#   update-box-pc install FILE     Debian's newest kernel and initramfs onto
+#                            the EFI partition, with FILE's boot flags; what
+#                            it booted before is kept for rollback
+#   update-box-pc rollback   boot what the last install replaced
+#   update-box-pc tidy       purge the kernels that neither the live nor the
+#                            kept grub.cfg names, nor is running
+#   update-box-pc bootnext   have the firmware start this stick again at the
+#                            next boot, whatever its boot order (once)
+# GRUB reads one file, EFI/debian/grub.cfg, which names a kernel and an
+# initramfs. Each install puts those in a directory of their own (sys-ID, by
+# content), checks them, and only then renames a new grub.cfg into place: a
+# power cut or a failure at any point leaves the old one or the new one, both
+# whole. The previous grub.cfg stays beside it as grub.cfg.prev, and its files
+# with it; anything neither of the two names is deleted.
+# BOOT is the EFI partition's directory (default /boot/atv, mounted for the
+# command and unmounted after unless MOUNT=0 or it was mounted already). KDIR
+# (/boot), MODULES (/lib/modules), ROOT (the root partition's PARTUUID), EFIVARS
+# and LOCK can be changed for tests.
+# Exit status: 0 done; 1 failed, and the PC boots what it did before.
+set -eu
+BOOT=${BOOT:-/boot/atv}
+MOUNT=${MOUNT:-1}
+KDIR=${KDIR:-/boot}
+MODULES=${MODULES:-/lib/modules}
+EFIVARS=${EFIVARS:-/sys/firmware/efi/efivars}
+CFG=EFI/debian/grub.cfg
+if [ "$MOUNT" = 1 ]; then LOCK=${LOCK-/run/update-box-pc.lock}; else LOCK=${LOCK-}; fi
+
+fail() { echo "update-box-pc: $*" >&2; exit 1; }
+sum() { sha256sum < "$1" | cut -d' ' -f1; }
+
+mounted_here='' writes=''
+finish() {
+    rc=$?
+    if [ -n "$writes" ]; then
+        rm -rf "${BOOT:?}"/sys-*.new "${BOOT:?}/$CFG.new" "${BOOT:?}/$CFG.prev.new" || true
+    fi
+    if [ -n "$mounted_here" ]; then sync; umount "$BOOT" || rc=1; fi
+    exit $rc
+}
+boot_open() {
+    if [ -n "$LOCK" ]; then
+        exec 9> "$LOCK" || fail "couldn't open $LOCK"
+        flock -w "${LOCK_WAIT:-120}" 9 || fail "another update-box-pc has been working on $BOOT for ${LOCK_WAIT:-120} s; nothing was changed"
+    fi
+    trap finish EXIT
+    if [ "$MOUNT" = 1 ] && ! mountpoint -q "$BOOT"; then
+        mount "$BOOT" || fail "couldn't mount $BOOT"
+        mounted_here=1
+    fi
+    [ -f "$BOOT/$CFG" ] || fail "no $BOOT/$CFG: not the 64-bit PC's EFI partition"
+}
+
+# The newest kernel Debian installed, whole: its version.
+newest() {
+    for v in "$KDIR"/vmlinuz-*; do
+        v=${v#"$KDIR"/vmlinuz-}
+        [ -s "$KDIR/vmlinuz-$v" ] && [ -s "$KDIR/initrd.img-$v" ] && [ -d "$MODULES/$v" ] || continue
+        echo "$v"
+    done | sort -V | tail -n1
+}
+# id KERNEL INITRD: what the two files are, in 12 digits.
+id() { { sum "$1"; sum "$2"; } | sha256sum | cut -c1-12; }
+# named CFGFILE linux|initrd: the file it names, under $BOOT.
+named() { sed -n "s/^$2 \/\([^ ]*\).*/\1/p" "$1" | head -n1; }
+kver_of() { sed -n 's/^# kernel //p' "$1" | head -n1; }
+# whole CFGFILE: "KVER ID" when both files it names are there, else "none -".
+whole() {
+    if [ -f "$1" ]; then
+        k=$(named "$1" linux) i=$(named "$1" initrd)
+        if [ -n "$k" ] && [ -n "$i" ] && [ -s "$BOOT/$k" ] && [ -s "$BOOT/$i" ]; then
+            v=$(kver_of "$1")
+            echo "${v:-unknown} $(id "$BOOT/$k" "$BOOT/$i")"
+            return
+        fi
+    fi
+    echo "none -"
+}
+# plain CFGFILE: its flags alone, for comparing (no kernel's names in it).
+plain() { sed -e '/^#/d' -e 's/^linux [^ ]*/linux/' -e 's/^initrd .*/initrd/' "$1" | sha256sum | cut -d' ' -f1; }
+root() { echo "${ROOT:-$(findmnt -no PARTUUID /)}"; }
+# fill FILE KVER DIR: pc/grub.cfg made into a grub.cfg.
+fill() { sed -e "s|@KVER@|$2|" -e "s|@KERNEL@|/$3/vmlinuz|" -e "s|@INITRD@|/$3/initrd.img|" -e "s|@ROOT@|$(root)|" "$1"; }
+
+state() {
+    v=$(newest)
+    if [ -n "$v" ]; then echo "installed $v $(id "$KDIR/vmlinuz-$v" "$KDIR/initrd.img-$v")"; else echo "installed none -"; fi
+    echo "live $(whole "$BOOT/$CFG")"
+    echo "prev $(whole "$BOOT/$CFG.prev")"
+    echo "cfg $(plain "$BOOT/$CFG")"
+    echo end
+}
+
+template() {
+    t=$(mktemp)
+    fill "$1" x x > "$t"
+    echo "cfg $(plain "$t")"
+    rm -f "$t"
+}
+
+# clean: whatever kernel files neither grub.cfg names, deleted.
+clean() {
+    keep=" "
+    for c in "$BOOT/$CFG" "$BOOT/$CFG.prev"; do
+        [ ! -f "$c" ] || keep="$keep$(named "$c" linux) $(named "$c" initrd) "
+    done
+    for f in "$BOOT"/sys-*/vmlinuz "$BOOT"/sys-*/initrd.img "$BOOT/vmlinuz" "$BOOT/initrd.img"; do
+        case $keep in *" ${f#"$BOOT"/} "*) continue ;; esac
+        rm -f "$f" || return 1
+    done
+    for f in "$BOOT"/sys-*; do [ ! -d "$f" ] || rmdir "$f" 2>/dev/null || true; done
+    sync
+}
+
+install_new() {
+    [ -s "$1" ] || fail "no $1"
+    v=$(newest)
+    [ -n "$v" ] || fail "no whole kernel in $KDIR"
+    [ "$(whole "$BOOT/$CFG")" != "none -" ] || fail "the live grub.cfg names files that aren't there; not touching it"
+    i=$(id "$KDIR/vmlinuz-$v" "$KDIR/initrd.img-$v")
+    d=sys-$i
+    clean || fail "couldn't make room on $BOOT; it boots what it did"
+    if [ ! -d "$BOOT/$d" ] || [ "$(id "$BOOT/$d/vmlinuz" "$BOOT/$d/initrd.img" 2>/dev/null)" != "$i" ]; then
+        rm -rf "${BOOT:?}/$d.new"
+        mkdir "$BOOT/$d.new" &&
+            cp "$KDIR/vmlinuz-$v" "$BOOT/$d.new/vmlinuz" &&
+            cp "$KDIR/initrd.img-$v" "$BOOT/$d.new/initrd.img" &&
+            sync || fail "couldn't write the new kernel (is $BOOT full?); it boots what it did"
+        # Read back from the stick, not from memory (needs root).
+        { echo 3 > /proc/sys/vm/drop_caches; } 2>/dev/null || true
+        [ "$(id "$BOOT/$d.new/vmlinuz" "$BOOT/$d.new/initrd.img")" = "$i" ] ||
+            fail "the new kernel doesn't read back as written (a failing stick?); it boots what it did"
+        # (Of the same name but not whole: named by no whole grub.cfg.)
+        case "$(named "$BOOT/$CFG" linux)" in "$d"/*) fail "$BOOT/$d is damaged, and it is what the PC boots; not touching it" ;; esac
+        rm -rf "${BOOT:?}/$d" && mv "$BOOT/$d.new" "$BOOT/$d" && sync || fail "couldn't put $d in place; it boots what it did"
+    fi
+    fill "$1" "$v" "$d" > "$BOOT/$CFG.new" && sync || fail "couldn't write the new grub.cfg; it boots what it did"
+    ! grep -q '@' "$BOOT/$CFG.new" && grep -q "^linux /$d/vmlinuz root=PARTUUID=$(root) " "$BOOT/$CFG.new" ||
+        fail "the new grub.cfg isn't right; it boots what it did"
+    if cmp -s "$BOOT/$CFG.new" "$BOOT/$CFG"; then echo "already in place"; return; fi
+    # Kept first: from here until the last rename both name the old files.
+    cp "$BOOT/$CFG" "$BOOT/$CFG.prev.new" && sync && cmp -s "$BOOT/$CFG" "$BOOT/$CFG.prev.new" &&
+        mv "$BOOT/$CFG.prev.new" "$BOOT/$CFG.prev" && sync || fail "couldn't keep the old grub.cfg; it boots what it did"
+    mv "$BOOT/$CFG.new" "$BOOT/$CFG" || fail "couldn't put the new grub.cfg in place; it boots what it did"
+    sync
+    clean || echo "update-box-pc: some old kernel files are still on $BOOT; the next install deletes them" >&2
+    echo "in place: $v $i"
+}
+
+rollback() {
+    [ "$(whole "$BOOT/$CFG.prev")" != "none -" ] || fail "nothing to roll back to on $BOOT"
+    cp "$BOOT/$CFG.prev" "$BOOT/$CFG.new" && sync && cmp -s "$BOOT/$CFG.prev" "$BOOT/$CFG.new" &&
+        mv "$BOOT/$CFG.new" "$BOOT/$CFG" && sync || fail "couldn't put the previous grub.cfg back; run this again"
+    rm -f "$BOOT/$CFG.prev" && clean || echo "update-box-pc: some files are still on $BOOT; the next install deletes them" >&2
+    echo "back: $(whole "$BOOT/$CFG")"
+}
+
+tidy() {
+    live=$(kver_of "$BOOT/$CFG") prev=
+    if [ -f "$BOOT/$CFG.prev" ]; then
+        prev=$(kver_of "$BOOT/$CFG.prev")
+        [ -n "$prev" ] || return 0   # an image from before grub.cfg said which
+    fi
+    [ -n "$live" ] || return 0
+    for p in $(dpkg-query -W -f '${Package} ${Status}\n' 'linux-image-[0-9]*' | sed -n 's/ install ok installed$//p'); do
+        case ${p#linux-image-} in "$live" | "$prev" | "$(uname -r)" | "$(newest)") continue ;; esac
+        echo "purging $p, which nothing boots any more"
+        DEBIAN_FRONTEND=noninteractive apt-get -y -q purge "$p" < /dev/null > /dev/null || fail "couldn't purge $p"
+    done
+}
+
+bootnext() {
+    g=8be4df61-93ca-11d2-aa0d-00e098032b8c
+    n=$(od -An -tx1 "$EFIVARS/BootCurrent-$g" 2>/dev/null | tr -d ' \n' | cut -c9-12)
+    [ ${#n} = 4 ] || fail "the firmware doesn't say which entry it started"
+    # The attributes (kept, boot services, runtime), then the entry's number,
+    # in one write, as efivarfs wants it.
+    printf '%b' "\\0007\\0000\\0000\\0000\\0$(printf %03o "0x${n%??}")\\0$(printf %03o "0x${n#??}")" > /tmp/bootnext.$$
+    dd if=/tmp/bootnext.$$ of="$EFIVARS/BootNext-$g" bs=6 count=1 2>/dev/null || { rm -f /tmp/bootnext.$$; fail "the firmware didn't take it"; }
+    rm -f /tmp/bootnext.$$
+    [ "$(od -An -tx1 "$EFIVARS/BootNext-$g" | tr -d ' \n' | cut -c9-12)" = "$n" ] || fail "the firmware didn't keep it"
+}
+
+case ${1:-}:$# in
+state:1) boot_open; state ;;
+template:2) template "$2" ;;
+install:2) writes=1; boot_open; install_new "$2" ;;
+rollback:1) writes=1; boot_open; rollback ;;
+tidy:1) boot_open; tidy ;;
+bootnext:1) bootnext ;;
+*) fail "usage: update-box-pc state | template FILE | install FILE | rollback | tidy | bootnext" ;;
+esac

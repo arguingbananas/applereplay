@@ -40,7 +40,7 @@ It needs what the main README's build needs, except the Apple files in
 ```sh
 pc/build.sh && pc/mkimage.sh      # out/pc/applereplay-pc.img
 env/get-qemu.sh && pc/qemu.sh     # try it in QEMU
-tests/run pc                      # TEST_QEMU=1 boots it, Secure Boot off and on
+tests/run pc update-box-pc        # TEST_QEMU=1 boots it, Secure Boot off and on, and updates it
 ```
 
 Write it to a stick of 8 GB or more as the main README describes, with
@@ -59,9 +59,36 @@ build, `docs/image-packages-pc.status`, and keeps an issue open while there is
 something to fix. After building an image you will use, record it with
 `env/vuln-check --pc --record` and commit the file.
 
+## Updates
+
+`tools/update-box`, from the main folder, brings a running PC up to date over
+SSH and keeps the saves. Name the PC in each command:
+
+```sh
+tools/update-box packages --check applereplay-pc.local   # shows, changes nothing
+tools/update-box packages applereplay-pc.local           # Debian's, the kernel too
+tools/update-box kernel applereplay-pc.local             # start it with the new kernel (reboots)
+```
+
+- `packages` needs no build. A new kernel is only installed by it: the PC goes on
+  with the old one until `kernel`, which `packages` then asks for. There is no
+  undo for `packages`, as on the Apple TV.
+- `kernel` copies the PC's newest kernel and initramfs to the stick's first
+  partition under names of their own, with `pc/grub.cfg`'s boot flags, and only
+  then switches to them, in one step, so a power cut leaves the old or the new
+  set, whole. `kernel --rollback` goes back. If the stick doesn't start any more,
+  put it in the computer you build on: `tools/boot-recover /dev/sdX` does the same.
+- The PC is asked to start from the stick again after that reboot. If it starts
+  its own system instead, choose the stick in its boot menu.
+- `overlay` (this folder's files and the shared ones), `linapple` (the one
+  `pc/build.sh` made), `totalreplay`, `wifi` and `pad` work as on the Apple TV,
+  with their `--check` and `--rollback`. A changed boot picture shows after
+  `kernel` has been run too.
+- The signed boot loader (shim and GRUB) is only on the stick's first partition,
+  not an installed package: its fixes come with a new stick, and
+  `env/vuln-check` doesn't count them.
+
 ## Not there yet
 
-- `tools/update-box`: it knows only the Apple TV systems. For now an update
-  means writing the stick again, which loses the saves.
 - A second person's PC: other graphics (AMD) and Wi-Fi chips have their
   firmware in the image, but nothing has been tried.

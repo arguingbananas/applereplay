@@ -24,7 +24,7 @@ linux-image-amd64 intel-microcode amd64-microcode
 firmware-intel-graphics firmware-amd-graphics firmware-iwlwifi firmware-realtek
 ifupdown dhcpcd-base iproute2 iputils-ping openssh-server wpasupplicant iw
 avahi-daemon libnss-mdns systemd-timesyncd sudo nftables
-less nano procps pciutils usbutils evtest alsa-utils
+e2fsprogs less nano procps pciutils usbutils evtest alsa-utils
 xserver-xorg-core xserver-xorg-legacy xserver-xorg-input-libinput xinit xdotool
 bluez triggerhappy
 libsdl2-2.0-0 libzip5
@@ -62,19 +62,9 @@ fi
     "$REPO/env/linapple-src" describe
 } > "$OUT/release"
 
-# The files shared with the Apple TV (pc/shared-overlay), then the PC's own.
-rm -rf "${OUT:?}/overlay"
-mkdir -p "$OUT/overlay"
-grep -vE '^[[:space:]]*(#|$)' "$HERE/shared-overlay" | while read -r f; do
-    [ -e "$REPO/overlay/$f" ] || die "pc/shared-overlay names $f, which overlay/ doesn't have"
-    mkdir -p "$OUT/overlay/$(dirname "$f")"
-    cp -r "$REPO/overlay/$f" "$OUT/overlay/$f"
-done
-cp -r "$HERE/overlay/." "$OUT/overlay/"
-# The splash: the PC's own picture, which moves.
-theme=usr/share/plymouth/themes/applereplay
-"$REPO/env/run" python3 /work/logo/make-logo.py --pc "/work/out/pc/overlay/$theme"
-cat "$HERE/splash-animation.script" >> "$OUT/overlay/$theme/applereplay.script"
+# The files shared with the Apple TV (pc/shared-overlay), then the PC's own,
+# its boot picture included.
+"$HERE/stage-overlay" "$OUT/overlay"
 
 if [ -z "${TMPDIR:-}" ] && [ "$(df --output=fstype /dev/shm 2>/dev/null | tail -1)" = tmpfs ] &&
     [ "$(df --output=avail -BG /dev/shm | tail -1 | tr -dc 0-9)" -ge 8 ]; then
