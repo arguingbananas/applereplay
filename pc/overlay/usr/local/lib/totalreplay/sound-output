@@ -41,9 +41,17 @@ echo "card $card device $dev ($why)"
 # HDMI outputs start with their digital switches off.
 amixer -c "$card" controls 2>/dev/null | sed -n "s/^numid=\([0-9]*\),.*name='IEC958 Playback Switch'.*/\1/p" |
     while read -r n; do amixer -q -c "$card" cset "numid=$n" on; done
+# Straight to the output, not through ALSA's mixer (dmix), the default: linapple
+# is the only program with sound, and its buffer is as short as one of the
+# mixer's periods, so it kept running dry (up to ten times a second on a
+# ThinkCentre M900; never this way).
 cat > "$HOME/.asoundrc" <<EOF
 # Written by /usr/local/lib/totalreplay/sound-output at each start.
 defaults.pcm.card $card
 defaults.pcm.device $dev
 defaults.ctl.card $card
+pcm.!default {
+    type plug
+    slave.pcm "hw:$card,$dev"
+}
 EOF

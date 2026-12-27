@@ -67,6 +67,7 @@ check "sound-output takes the output whose monitor takes sound, else the first, 
 sound_writes() {
     asound 0 0 "ALC233 Analog" 0 3 "HDMI 0" 0 7 "HDMI 1"; : > "$T/eld/0-7"
     sound && grep -qx "defaults.pcm.device 7" "$T/home/.asoundrc" && grep -qx "defaults.pcm.card 0" "$T/home/.asoundrc" &&
+        grep -q '^ *slave.pcm "hw:0,7"$' "$T/home/.asoundrc" &&
         [ "$(cat "$T/switched")" = "-q -c 0 cset numid=16 on
 -q -c 0 cset numid=22 on" ]
 }
