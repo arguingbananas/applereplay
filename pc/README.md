@@ -51,11 +51,17 @@ the PC's own system starts in legacy mode. If there is no UEFI entry, look in
 the setup for a "Legacy" or "BIOS" setting and switch it to UEFI, or to the one
 that allows both.
 
+## Security fixes
+
+`env/vuln-check --pc` lists what Debian has fixed since you built the image. On
+GitHub the same check runs every Monday on the package list of the last recorded
+build, `docs/image-packages-pc.status`, and keeps an issue open while there is
+something to fix. After building an image you will use, record it with
+`env/vuln-check --pc --record` and commit the file.
+
 ## Not there yet
 
 - `tools/update-box`: it knows only the Apple TV systems. For now an update
   means writing the stick again, which loses the saves.
-- A weekly check for vulnerabilities, as the Apple TV image has. `env/vuln-check
-  --pc` checks the image you built.
 - A second person's PC: other graphics (AMD) and Wi-Fi chips have their
   firmware in the image, but nothing has been tried.

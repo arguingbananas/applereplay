@@ -89,6 +89,8 @@ check "no compiler, and none of the Apple TV's own parts" sh -c '
     for p in gcc g++ cmake make firmware-b43-installer; do ! grep -qx "Package: $p" "$0/var/lib/dpkg/status" || { echo "$p"; exit 1; }; done
     for f in etc/systemd/system/applereplay-fb-wc.service etc/systemd/system/applereplay-hdmi-audio.service etc/asound.conf \
         usr/lib/systemd/system-shutdown/applereplay-safe-to-turn-off etc/initramfs-tools/conf.d/applereplay-modules; do [ ! -e "$0/$f" ] || { echo "$f"; exit 1; }; done' "$R"
+check "its packages are the recorded list's (docs/image-packages-pc.status; else env/vuln-check --pc --record)" sh -c '
+    awk "/^(Package|Status|Architecture|Source|Version):/ || /^\$/" "$1/var/lib/dpkg/status" | cmp - "$0/docs/image-packages-pc.status"' "$PROJECT" "$R"
 check "a controller is the joystick, the keypad its fallback" joystick_setup "$R"
 check "a controller's spare buttons work the menu, by a triggerhappy of its own and no other" sh -c '
     grep -qx "Package: triggerhappy" "$0/var/lib/dpkg/status" && [ -x "$0/usr/local/lib/totalreplay/pad-select" ] && [ -e "$0/etc/triggerhappy/pad-keys.conf" ] &&

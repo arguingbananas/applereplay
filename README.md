@@ -365,7 +365,7 @@ real thing.
 | Moving boot picture | no | no | yes |
 | Switching off | pull the plug when it says so | the same | the power button |
 | Updates that keep the saves (`tools/update-box`) | yes | yes | no: write the stick again |
-| Weekly check for vulnerabilities | yes | yes | no |
+| Weekly check for vulnerabilities | yes | yes | yes |
 
 ## Working on this with Claude Code
 

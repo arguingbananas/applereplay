@@ -2,13 +2,18 @@
 # What the weekly GitHub workflow runs (.github/workflows/vulnerabilities.yml).
 # Asks Debian's security tracker which vulnerabilities in the recorded image
 # (docs/image-packages.status) Debian has fixed since, and writes a report.
-#   .github/vuln-report.sh [debsecan-output]   > report.md
+#   .github/vuln-report.sh [--pc] [debsecan-output]   > report.md
+# --pc: the 64-bit PC image instead (pc/, docs/image-packages-pc.status).
 # With an argument, uses that file instead of running debsecan (for tests).
 # Exits 0 with nothing to fix, 1 with something, 2 if the check itself failed.
 set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-list=$here/docs/image-packages.status
+list=$here/docs/image-packages.status suite=bookworm pc=
+if [ "${1:-}" = --pc ]; then
+    list=$here/docs/image-packages-pc.status suite=trixie pc=1
+    shift
+fi
 [ -s "$list" ] || { echo "vuln-report: no $list" >&2; exit 2; }
 
 found=$(mktemp)
@@ -16,7 +21,7 @@ trap 'rm -f "$found"' EXIT
 if [ $# -gt 0 ]; then
     sort "$1" > "$found"
 else
-    debsecan --suite bookworm --only-fixed --format summary --status "$list" > "$found.raw" ||
+    debsecan --suite "$suite" --only-fixed --format summary --status "$list" > "$found.raw" ||
         { rm -f "$found.raw"; echo "vuln-report: debsecan failed" >&2; exit 2; }
     sort "$found.raw" > "$found"
     rm -f "$found.raw"
@@ -56,12 +61,18 @@ echo "| --- | --- |"
 awk '{ count[$2]++; if (count[$2] <= 10) ids[$2] = ids[$2] (ids[$2] ? ", " : "") $1 }
      END { for (p in count) print "| `" p "` | " count[p] ": " ids[p] (count[p] > 10 ? ", and " count[p] - 10 " more" : "") " |" }' "$found" | sort
 echo
-echo "What to do: rebuild (\`./build.sh && ./mkimage.sh\`), check it, run \`env/vuln-check --record\`"
-echo "and commit \`docs/image-packages.status\`. A box that is already running gets the same fixes"
-echo "from \`tools/update-box packages\`, except the kernel's: the box boots the kernel built into"
-echo "mach_kernel on its boot partition, so a kernel fix needs the rebuilt image's mach_kernel, which"
-echo "\`tools/update-box kernel\` puts on the box (\`linux-libc-dev\` here stands for the kernel)."
-echo "See SECURITY.md."
+if [ -n "$pc" ]; then
+    echo "What to do: rebuild (\`pc/build.sh && pc/mkimage.sh\`), check it, run \`env/vuln-check --pc --record\`"
+    echo "and commit \`docs/image-packages-pc.status\`. A PC that is already running gets the fixes when its"
+    echo "stick is written again (\`linux-libc-dev\` here stands for the kernel). See pc/README.md."
+else
+    echo "What to do: rebuild (\`./build.sh && ./mkimage.sh\`), check it, run \`env/vuln-check --record\`"
+    echo "and commit \`docs/image-packages.status\`. A box that is already running gets the same fixes"
+    echo "from \`tools/update-box packages\`, except the kernel's: the box boots the kernel built into"
+    echo "mach_kernel on its boot partition, so a kernel fix needs the rebuilt image's mach_kernel, which"
+    echo "\`tools/update-box kernel\` puts on the box (\`linux-libc-dev\` here stands for the kernel)."
+    echo "See SECURITY.md."
+fi
 echo
 echo "Details for each identifier: https://security-tracker.debian.org/tracker/"
 kernel_note

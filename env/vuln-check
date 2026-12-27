@@ -12,18 +12,18 @@
 #   env/vuln-check --status FILE [--all]
 #                            check another package list (a dpkg status file),
 #                            such as a running box's (tools/update-box)
-#   env/vuln-check --pc [--all]
-#                            the 64-bit PC image's (pc/, Debian 13)
+#   env/vuln-check --pc [--all|--record]
+#                            the 64-bit PC image's (pc/, Debian 13); recorded
+#                            as docs/image-packages-pc.status
 # Exits 1 when there is something to fix.
 set -eu
 
 ENV=$(cd "$(dirname "$0")" && pwd)
 OUT=$(dirname "$ENV")/out
-status='' image=$OUT/rootfs.tar suite=bookworm
+status='' image=$OUT/rootfs.tar suite=bookworm record=docs/image-packages.status
 if [ "${1:-}" = --pc ]; then
-    image=$OUT/pc/rootfs.tar suite=trixie
+    image=$OUT/pc/rootfs.tar suite=trixie record=docs/image-packages-pc.status
     [ -f "$image" ] || { echo "env/vuln-check: no out/pc/rootfs.tar, run pc/build.sh first" >&2; exit 1; }
-    [ "${2:-}" != --record ] || { echo "env/vuln-check: only the Apple TV image's package list is recorded" >&2; exit 1; }
     shift
 fi
 if [ "${1:-}" = --status ]; then
@@ -37,9 +37,9 @@ only=--only-fixed
 
 if [ "${1:-}" = --record ]; then
     # Only what debsecan reads: the full status file is eight times the size.
-    tar -x -f "$OUT/rootfs.tar" -O ./var/lib/dpkg/status |
-        awk '/^(Package|Status|Architecture|Source|Version):/ || /^$/' > "$ENV/../docs/image-packages.status"
-    echo "env/vuln-check: recorded $(grep -c '^Package:' "$ENV/../docs/image-packages.status") packages in docs/image-packages.status"
+    tar -x -f "$image" -O ./var/lib/dpkg/status |
+        awk '/^(Package|Status|Architecture|Source|Version):/ || /^$/' > "$ENV/../$record"
+    echo "env/vuln-check: recorded $(grep -c '^Package:' "$ENV/../$record") packages in $record"
     exit 0
 fi
 

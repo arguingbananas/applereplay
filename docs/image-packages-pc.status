@@ -1,0 +1,2024 @@
+Package: adduser
+Status: install ok installed
+Architecture: all
+Version: 3.152
+
+Package: alsa-utils
+Status: install ok installed
+Architecture: amd64
+Version: 1.2.14-1
+
+Package: amd64-microcode
+Status: install ok installed
+Architecture: amd64
+Version: 3.20250311.1
+
+Package: apt
+Status: install ok installed
+Architecture: amd64
+Version: 3.0.4
+
+Package: avahi-daemon
+Status: install ok installed
+Architecture: amd64
+Source: avahi
+Version: 0.8-16
+
+Package: base-files
+Status: install ok installed
+Architecture: amd64
+Version: 13.8+deb13u8
+
+Package: base-passwd
+Status: install ok installed
+Architecture: amd64
+Version: 3.6.7
+
+Package: bash
+Status: install ok installed
+Architecture: amd64
+Source: bash (5.2.37-2)
+Version: 5.2.37-2+b10
+
+Package: binutils
+Status: install ok installed
+Architecture: amd64
+Version: 2.44-3
+
+Package: binutils-common
+Status: install ok installed
+Architecture: amd64
+Source: binutils
+Version: 2.44-3
+
+Package: binutils-x86-64-linux-gnu
+Status: install ok installed
+Architecture: amd64
+Source: binutils
+Version: 2.44-3
+
+Package: bluez
+Status: install ok installed
+Architecture: amd64
+Version: 5.82-1.1
+
+Package: bsdutils
+Status: install ok installed
+Architecture: amd64
+Source: util-linux (2.41.5-0+deb13u1)
+Version: 1:2.41.5-0+deb13u1
+
+Package: bzip2
+Status: install ok installed
+Architecture: amd64
+Version: 1.0.8-6
+
+Package: coreutils
+Status: install ok installed
+Architecture: amd64
+Version: 9.7-3
+
+Package: cpio
+Status: install ok installed
+Architecture: amd64
+Version: 2.15+dfsg-2
+
+Package: dash
+Status: install ok installed
+Architecture: amd64
+Version: 0.5.12-12
+
+Package: dbus
+Status: install ok installed
+Architecture: amd64
+Version: 1.16.6-0+deb13u1
+
+Package: dbus-bin
+Status: install ok installed
+Architecture: amd64
+Source: dbus
+Version: 1.16.6-0+deb13u1
+
+Package: dbus-daemon
+Status: install ok installed
+Architecture: amd64
+Source: dbus
+Version: 1.16.6-0+deb13u1
+
+Package: dbus-session-bus-common
+Status: install ok installed
+Architecture: all
+Source: dbus
+Version: 1.16.6-0+deb13u1
+
+Package: dbus-system-bus-common
+Status: install ok installed
+Architecture: all
+Source: dbus
+Version: 1.16.6-0+deb13u1
+
+Package: debconf
+Status: install ok installed
+Architecture: all
+Version: 1.5.91
+
+Package: debian-archive-keyring
+Status: install ok installed
+Architecture: all
+Version: 2025.1
+
+Package: debianutils
+Status: install ok installed
+Architecture: amd64
+Version: 5.23.2
+
+Package: dhcpcd-base
+Status: install ok installed
+Architecture: amd64
+Source: dhcpcd
+Version: 1:10.1.0-11+deb13u5
+
+Package: diffutils
+Status: install ok installed
+Architecture: amd64
+Version: 1:3.10-4
+
+Package: dpkg
+Status: install ok installed
+Architecture: amd64
+Version: 1.22.22
+
+Package: dracut-install
+Status: install ok installed
+Architecture: amd64
+Source: dracut
+Version: 106-6
+
+Package: evtest
+Status: install ok installed
+Architecture: amd64
+Version: 1:1.35-1
+
+Package: findutils
+Status: install ok installed
+Architecture: amd64
+Version: 4.10.0-3
+
+Package: firmware-amd-graphics
+Status: install ok installed
+Architecture: all
+Source: firmware-nonfree
+Version: 20250410-2
+
+Package: firmware-intel-graphics
+Status: install ok installed
+Architecture: all
+Source: firmware-nonfree
+Version: 20250410-2
+
+Package: firmware-iwlwifi
+Status: install ok installed
+Architecture: all
+Source: firmware-nonfree
+Version: 20250410-2
+
+Package: firmware-realtek
+Status: install ok installed
+Architecture: all
+Source: firmware-nonfree
+Version: 20250410-2
+
+Package: fontconfig
+Status: install ok installed
+Architecture: amd64
+Version: 2.15.0-2.3
+
+Package: fontconfig-config
+Status: install ok installed
+Architecture: amd64
+Source: fontconfig
+Version: 2.15.0-2.3
+
+Package: fonts-dejavu-core
+Status: install ok installed
+Architecture: all
+Source: fonts-dejavu
+Version: 2.37-8
+
+Package: fonts-dejavu-mono
+Status: install ok installed
+Architecture: all
+Source: fonts-dejavu
+Version: 2.37-8
+
+Package: gcc-14-base
+Status: install ok installed
+Architecture: amd64
+Source: gcc-14
+Version: 14.2.0-19
+
+Package: grep
+Status: install ok installed
+Architecture: amd64
+Version: 3.11-4
+
+Package: gzip
+Status: install ok installed
+Architecture: amd64
+Version: 1.13-1+deb13u1
+
+Package: hicolor-icon-theme
+Status: install ok installed
+Architecture: all
+Version: 0.18-2
+
+Package: hostname
+Status: install ok installed
+Architecture: amd64
+Version: 3.25
+
+Package: ifupdown
+Status: install ok installed
+Architecture: amd64
+Version: 0.8.44+deb13u1
+
+Package: imagemagick
+Status: install ok installed
+Architecture: amd64
+Version: 8:7.1.1.43+dfsg1-1+deb13u15
+
+Package: imagemagick-7-common
+Status: install ok installed
+Architecture: all
+Source: imagemagick
+Version: 8:7.1.1.43+dfsg1-1+deb13u15
+
+Package: imagemagick-7.q16
+Status: install ok installed
+Architecture: amd64
+Source: imagemagick
+Version: 8:7.1.1.43+dfsg1-1+deb13u15
+
+Package: init-system-helpers
+Status: install ok installed
+Architecture: all
+Version: 1.69~deb13u1
+
+Package: initramfs-tools
+Status: install ok installed
+Architecture: all
+Version: 0.148.4
+
+Package: initramfs-tools-bin
+Status: install ok installed
+Architecture: amd64
+Source: initramfs-tools
+Version: 0.148.4
+
+Package: initramfs-tools-core
+Status: install ok installed
+Architecture: all
+Source: initramfs-tools
+Version: 0.148.4
+
+Package: intel-microcode
+Status: install ok installed
+Architecture: amd64
+Version: 3.20260925.1~deb13u1
+
+Package: iproute2
+Status: install ok installed
+Architecture: amd64
+Version: 6.15.0-1
+
+Package: iputils-ping
+Status: install ok installed
+Architecture: amd64
+Source: iputils
+Version: 3:20240905-3
+
+Package: iucode-tool
+Status: install ok installed
+Architecture: amd64
+Version: 2.3.1-3
+
+Package: iw
+Status: install ok installed
+Architecture: amd64
+Version: 6.9-1
+
+Package: keyboard-configuration
+Status: install ok installed
+Architecture: all
+Source: console-setup
+Version: 1.242~deb13u1
+
+Package: klibc-utils
+Status: install ok installed
+Architecture: amd64
+Source: klibc
+Version: 2.0.14-1
+
+Package: kmod
+Status: install ok installed
+Architecture: amd64
+Version: 34.2-2
+
+Package: less
+Status: install ok installed
+Architecture: amd64
+Version: 668-1
+
+Package: libacl1
+Status: install ok installed
+Architecture: amd64
+Source: acl (2.3.2-2)
+Version: 2.3.2-2+b1
+
+Package: libapparmor1
+Status: install ok installed
+Architecture: amd64
+Source: apparmor
+Version: 4.1.0-1
+
+Package: libapt-pkg7.0
+Status: install ok installed
+Architecture: amd64
+Source: apt
+Version: 3.0.4
+
+Package: libarchive13t64
+Status: install ok installed
+Architecture: amd64
+Source: libarchive
+Version: 3.7.4-4+deb13u1
+
+Package: libasound2-data
+Status: install ok installed
+Architecture: all
+Source: alsa-lib
+Version: 1.2.14-1+deb13u1
+
+Package: libasound2t64
+Status: install ok installed
+Architecture: amd64
+Source: alsa-lib
+Version: 1.2.14-1+deb13u1
+
+Package: libasyncns0
+Status: install ok installed
+Architecture: amd64
+Source: libasyncns (0.8-6)
+Version: 0.8-6+b5
+
+Package: libatomic1
+Status: install ok installed
+Architecture: amd64
+Source: gcc-14
+Version: 14.2.0-19
+
+Package: libatopology2t64
+Status: install ok installed
+Architecture: amd64
+Source: alsa-lib
+Version: 1.2.14-1+deb13u1
+
+Package: libattr1
+Status: install ok installed
+Architecture: amd64
+Source: attr
+Version: 1:2.5.2-3
+
+Package: libaudit-common
+Status: install ok installed
+Architecture: all
+Source: audit
+Version: 1:4.0.2-2+deb13u1
+
+Package: libaudit1
+Status: install ok installed
+Architecture: amd64
+Source: audit
+Version: 1:4.0.2-2+deb13u1
+
+Package: libavahi-common-data
+Status: install ok installed
+Architecture: amd64
+Source: avahi
+Version: 0.8-16
+
+Package: libavahi-common3
+Status: install ok installed
+Architecture: amd64
+Source: avahi
+Version: 0.8-16
+
+Package: libavahi-core7
+Status: install ok installed
+Architecture: amd64
+Source: avahi
+Version: 0.8-16
+
+Package: libbinutils
+Status: install ok installed
+Architecture: amd64
+Source: binutils
+Version: 2.44-3
+
+Package: libblkid1
+Status: install ok installed
+Architecture: amd64
+Source: util-linux
+Version: 2.41.5-0+deb13u1
+
+Package: libbpf1
+Status: install ok installed
+Architecture: amd64
+Source: libbpf (1.5.0-3)
+Version: 1:1.5.0-3
+
+Package: libbrotli1
+Status: install ok installed
+Architecture: amd64
+Source: brotli
+Version: 1.1.0-2+deb13u1
+
+Package: libbsd0
+Status: install ok installed
+Architecture: amd64
+Source: libbsd
+Version: 0.12.2-2
+
+Package: libbz2-1.0
+Status: install ok installed
+Architecture: amd64
+Source: bzip2
+Version: 1.0.8-6
+
+Package: libc-bin
+Status: install ok installed
+Architecture: amd64
+Source: glibc
+Version: 2.41-12+deb13u6
+
+Package: libc6
+Status: install ok installed
+Architecture: amd64
+Source: glibc
+Version: 2.41-12+deb13u6
+
+Package: libcap-ng0
+Status: install ok installed
+Architecture: amd64
+Source: libcap-ng (0.8.5-4)
+Version: 0.8.5-4+b1
+
+Package: libcap2
+Status: install ok installed
+Architecture: amd64
+Source: libcap2 (1:2.75-10+deb13u1)
+Version: 1:2.75-10+deb13u1+b3
+
+Package: libcap2-bin
+Status: install ok installed
+Architecture: amd64
+Source: libcap2 (1:2.75-10+deb13u1)
+Version: 1:2.75-10+deb13u1+b3
+
+Package: libcbor0.10
+Status: install ok installed
+Architecture: amd64
+Source: libcbor
+Version: 0.10.2-2
+
+Package: libcom-err2
+Status: install ok installed
+Architecture: amd64
+Source: e2fsprogs (1.47.2-3)
+Version: 1.47.2-3+b12
+
+Package: libcrypt1
+Status: install ok installed
+Architecture: amd64
+Source: libxcrypt
+Version: 1:4.4.38-1
+
+Package: libctf-nobfd0
+Status: install ok installed
+Architecture: amd64
+Source: binutils
+Version: 2.44-3
+
+Package: libctf0
+Status: install ok installed
+Architecture: amd64
+Source: binutils
+Version: 2.44-3
+
+Package: libdaemon0
+Status: install ok installed
+Architecture: amd64
+Source: libdaemon (0.14-7.1)
+Version: 0.14-7.1+b3
+
+Package: libdav1d7
+Status: install ok installed
+Architecture: amd64
+Source: dav1d
+Version: 1.5.1-1
+
+Package: libdb5.3t64
+Status: install ok installed
+Architecture: amd64
+Source: db5.3
+Version: 5.3.28+dfsg2-9
+
+Package: libdbus-1-3
+Status: install ok installed
+Architecture: amd64
+Source: dbus
+Version: 1.16.6-0+deb13u1
+
+Package: libde265-0
+Status: install ok installed
+Architecture: amd64
+Source: libde265
+Version: 1.1.3-0+deb13u1
+
+Package: libdebconfclient0
+Status: install ok installed
+Architecture: amd64
+Source: cdebconf
+Version: 0.280
+
+Package: libdecor-0-0
+Status: install ok installed
+Architecture: amd64
+Source: libdecor-0
+Version: 0.2.2-2
+
+Package: libdeflate0
+Status: install ok installed
+Architecture: amd64
+Source: libdeflate
+Version: 1.23-2
+
+Package: libdrm-amdgpu1
+Status: install ok installed
+Architecture: amd64
+Source: libdrm
+Version: 2.4.124-2
+
+Package: libdrm-common
+Status: install ok installed
+Architecture: all
+Source: libdrm
+Version: 2.4.124-2
+
+Package: libdrm-intel1
+Status: install ok installed
+Architecture: amd64
+Source: libdrm
+Version: 2.4.124-2
+
+Package: libdrm2
+Status: install ok installed
+Architecture: amd64
+Source: libdrm
+Version: 2.4.124-2
+
+Package: libdw1t64
+Status: install ok installed
+Architecture: amd64
+Source: elfutils
+Version: 0.192-4
+
+Package: libedit2
+Status: install ok installed
+Architecture: amd64
+Source: libedit
+Version: 3.1-20250104-1
+
+Package: libegl-mesa0
+Status: install ok installed
+Architecture: amd64
+Source: mesa
+Version: 25.0.7-2+deb13u1
+
+Package: libegl1
+Status: install ok installed
+Architecture: amd64
+Source: libglvnd (1.7.0-1)
+Version: 1.7.0-1+b2
+
+Package: libelf1t64
+Status: install ok installed
+Architecture: amd64
+Source: elfutils
+Version: 0.192-4
+
+Package: libepoxy0
+Status: install ok installed
+Architecture: amd64
+Source: libepoxy
+Version: 1.5.10-2
+
+Package: libevdev2
+Status: install ok installed
+Architecture: amd64
+Source: libevdev
+Version: 1.13.4+dfsg-1
+
+Package: libexpat1
+Status: install ok installed
+Architecture: amd64
+Source: expat
+Version: 2.9.0-1~deb13u1
+
+Package: libffi8
+Status: install ok installed
+Architecture: amd64
+Source: libffi
+Version: 3.4.8-2
+
+Package: libfftw3-double3
+Status: install ok installed
+Architecture: amd64
+Source: fftw3 (3.3.10-2)
+Version: 3.3.10-2+b1
+
+Package: libfftw3-single3
+Status: install ok installed
+Architecture: amd64
+Source: fftw3 (3.3.10-2)
+Version: 3.3.10-2+b1
+
+Package: libfido2-1
+Status: install ok installed
+Architecture: amd64
+Source: libfido2 (1.15.0-1)
+Version: 1.15.0-1+b1
+
+Package: libflac14
+Status: install ok installed
+Architecture: amd64
+Source: flac
+Version: 1.5.0+ds-2
+
+Package: libfontconfig1
+Status: install ok installed
+Architecture: amd64
+Source: fontconfig
+Version: 2.15.0-2.3
+
+Package: libfontenc1
+Status: install ok installed
+Architecture: amd64
+Source: libfontenc (1:1.1.8-1)
+Version: 1:1.1.8-1+b2
+
+Package: libfreetype6
+Status: install ok installed
+Architecture: amd64
+Source: freetype
+Version: 2.13.3+dfsg-1+deb13u2
+
+Package: libgbm1
+Status: install ok installed
+Architecture: amd64
+Source: mesa
+Version: 25.0.7-2+deb13u1
+
+Package: libgcc-s1
+Status: install ok installed
+Architecture: amd64
+Source: gcc-14
+Version: 14.2.0-19
+
+Package: libgdbm-compat4t64
+Status: install ok installed
+Architecture: amd64
+Source: gdbm
+Version: 1.24-2
+
+Package: libgdbm6t64
+Status: install ok installed
+Architecture: amd64
+Source: gdbm
+Version: 1.24-2
+
+Package: libgl1
+Status: install ok installed
+Architecture: amd64
+Source: libglvnd (1.7.0-1)
+Version: 1.7.0-1+b2
+
+Package: libgl1-mesa-dri
+Status: install ok installed
+Architecture: amd64
+Source: mesa
+Version: 25.0.7-2+deb13u1
+
+Package: libglib2.0-0t64
+Status: install ok installed
+Architecture: amd64
+Source: glib2.0
+Version: 2.84.4-3~deb13u5
+
+Package: libglib2.0-data
+Status: install ok installed
+Architecture: all
+Source: glib2.0
+Version: 2.84.4-3~deb13u5
+
+Package: libglvnd0
+Status: install ok installed
+Architecture: amd64
+Source: libglvnd (1.7.0-1)
+Version: 1.7.0-1+b2
+
+Package: libglx-mesa0
+Status: install ok installed
+Architecture: amd64
+Source: mesa
+Version: 25.0.7-2+deb13u1
+
+Package: libglx0
+Status: install ok installed
+Architecture: amd64
+Source: libglvnd (1.7.0-1)
+Version: 1.7.0-1+b2
+
+Package: libgmp10
+Status: install ok installed
+Architecture: amd64
+Source: gmp
+Version: 2:6.3.0+dfsg-3
+
+Package: libgomp1
+Status: install ok installed
+Architecture: amd64
+Source: gcc-14
+Version: 14.2.0-19
+
+Package: libgprofng0
+Status: install ok installed
+Architecture: amd64
+Source: binutils
+Version: 2.44-3
+
+Package: libgssapi-krb5-2
+Status: install ok installed
+Architecture: amd64
+Source: krb5
+Version: 1.21.3-5+deb13u2
+
+Package: libgudev-1.0-0
+Status: install ok installed
+Architecture: amd64
+Source: libgudev
+Version: 238-6
+
+Package: libheif-plugin-dav1d
+Status: install ok installed
+Architecture: amd64
+Source: libheif
+Version: 1.23.7-2~deb13u1
+
+Package: libheif-plugin-libde265
+Status: install ok installed
+Architecture: amd64
+Source: libheif
+Version: 1.23.7-2~deb13u1
+
+Package: libheif1
+Status: install ok installed
+Architecture: amd64
+Source: libheif
+Version: 1.23.7-2~deb13u1
+
+Package: libhogweed6t64
+Status: install ok installed
+Architecture: amd64
+Source: nettle
+Version: 3.10.1-1
+
+Package: libice6
+Status: install ok installed
+Architecture: amd64
+Source: libice
+Version: 2:1.1.1-1
+
+Package: libidn2-0
+Status: install ok installed
+Architecture: amd64
+Source: libidn2
+Version: 2.3.8-2
+
+Package: libinput-bin
+Status: install ok installed
+Architecture: amd64
+Source: libinput
+Version: 1.28.1-1+deb13u1
+
+Package: libinput10
+Status: install ok installed
+Architecture: amd64
+Source: libinput
+Version: 1.28.1-1+deb13u1
+
+Package: libjansson4
+Status: install ok installed
+Architecture: amd64
+Source: jansson (2.14-2)
+Version: 2.14-2+b3
+
+Package: libjbig0
+Status: install ok installed
+Architecture: amd64
+Source: jbigkit (2.1-6.1)
+Version: 2.1-6.1+b2
+
+Package: libjpeg62-turbo
+Status: install ok installed
+Architecture: amd64
+Source: libjpeg-turbo
+Version: 1:2.1.5-4
+
+Package: libk5crypto3
+Status: install ok installed
+Architecture: amd64
+Source: krb5
+Version: 1.21.3-5+deb13u2
+
+Package: libkeyutils1
+Status: install ok installed
+Architecture: amd64
+Source: keyutils
+Version: 1.6.3-6
+
+Package: libklibc
+Status: install ok installed
+Architecture: amd64
+Source: klibc
+Version: 2.0.14-1
+
+Package: libkmod2
+Status: install ok installed
+Architecture: amd64
+Source: kmod
+Version: 34.2-2
+
+Package: libkrb5-3
+Status: install ok installed
+Architecture: amd64
+Source: krb5
+Version: 1.21.3-5+deb13u2
+
+Package: libkrb5support0
+Status: install ok installed
+Architecture: amd64
+Source: krb5
+Version: 1.21.3-5+deb13u2
+
+Package: liblastlog2-2
+Status: install ok installed
+Architecture: amd64
+Source: util-linux
+Version: 2.41.5-0+deb13u1
+
+Package: liblcms2-2
+Status: install ok installed
+Architecture: amd64
+Source: lcms2
+Version: 2.16-2+deb13u2
+
+Package: liblerc4
+Status: install ok installed
+Architecture: amd64
+Source: lerc
+Version: 4.0.0+ds-5
+
+Package: libllvm19
+Status: install ok installed
+Architecture: amd64
+Source: llvm-toolchain-19 (1:19.1.7-3)
+Version: 1:19.1.7-3+b1
+
+Package: liblocale-gettext-perl
+Status: install ok installed
+Architecture: amd64
+Source: liblocale-gettext-perl (1.07-7)
+Version: 1.07-7+b1
+
+Package: liblqr-1-0
+Status: install ok installed
+Architecture: amd64
+Source: liblqr (0.4.2-2.1)
+Version: 0.4.2-2.1+b2
+
+Package: libltdl7
+Status: install ok installed
+Architecture: amd64
+Source: libtool
+Version: 2.5.4-4
+
+Package: liblz4-1
+Status: install ok installed
+Architecture: amd64
+Source: lz4
+Version: 1.10.0-4
+
+Package: liblzma5
+Status: install ok installed
+Architecture: amd64
+Source: xz-utils
+Version: 5.8.1-1+deb13u2
+
+Package: libmagickcore-7.q16-10
+Status: install ok installed
+Architecture: amd64
+Source: imagemagick
+Version: 8:7.1.1.43+dfsg1-1+deb13u15
+
+Package: libmagickwand-7.q16-10
+Status: install ok installed
+Architecture: amd64
+Source: imagemagick
+Version: 8:7.1.1.43+dfsg1-1+deb13u15
+
+Package: libmd0
+Status: install ok installed
+Architecture: amd64
+Source: libmd (1.1.0-2)
+Version: 1.1.0-2+b1
+
+Package: libmnl0
+Status: install ok installed
+Architecture: amd64
+Source: libmnl
+Version: 1.0.5-3
+
+Package: libmount1
+Status: install ok installed
+Architecture: amd64
+Source: util-linux
+Version: 2.41.5-0+deb13u1
+
+Package: libmp3lame0
+Status: install ok installed
+Architecture: amd64
+Source: lame (3.100-6)
+Version: 3.100-6+b3
+
+Package: libmpg123-0t64
+Status: install ok installed
+Architecture: amd64
+Source: mpg123
+Version: 1.32.10-1+deb13u1
+
+Package: libmtdev1t64
+Status: install ok installed
+Architecture: amd64
+Source: mtdev
+Version: 1.1.7-1
+
+Package: libncursesw6
+Status: install ok installed
+Architecture: amd64
+Source: ncurses
+Version: 6.5+20250216-2
+
+Package: libnettle8t64
+Status: install ok installed
+Architecture: amd64
+Source: nettle
+Version: 3.10.1-1
+
+Package: libnftables1
+Status: install ok installed
+Architecture: amd64
+Source: nftables
+Version: 1.1.3-1
+
+Package: libnftnl11
+Status: install ok installed
+Architecture: amd64
+Source: libnftnl
+Version: 1.2.9-1
+
+Package: libnl-3-200
+Status: install ok installed
+Architecture: amd64
+Source: libnl3
+Version: 3.7.0-2
+
+Package: libnl-genl-3-200
+Status: install ok installed
+Architecture: amd64
+Source: libnl3
+Version: 3.7.0-2
+
+Package: libnl-route-3-200
+Status: install ok installed
+Architecture: amd64
+Source: libnl3
+Version: 3.7.0-2
+
+Package: libnss-mdns
+Status: install ok installed
+Architecture: amd64
+Source: nss-mdns (0.15.1-4)
+Version: 0.15.1-4+b1
+
+Package: libogg0
+Status: install ok installed
+Architecture: amd64
+Source: libogg (1.3.5-3)
+Version: 1.3.5-3+b2
+
+Package: libopenjp2-7
+Status: install ok installed
+Architecture: amd64
+Source: openjpeg2
+Version: 2.5.3-2.1~deb13u2
+
+Package: libopus0
+Status: install ok installed
+Architecture: amd64
+Source: opus
+Version: 1.5.2-2
+
+Package: libp11-kit0
+Status: install ok installed
+Architecture: amd64
+Source: p11-kit
+Version: 0.25.5-3
+
+Package: libpam-modules
+Status: install ok installed
+Architecture: amd64
+Source: pam
+Version: 1.7.0-5
+
+Package: libpam-modules-bin
+Status: install ok installed
+Architecture: amd64
+Source: pam
+Version: 1.7.0-5
+
+Package: libpam-runtime
+Status: install ok installed
+Architecture: all
+Source: pam
+Version: 1.7.0-5
+
+Package: libpam0g
+Status: install ok installed
+Architecture: amd64
+Source: pam
+Version: 1.7.0-5
+
+Package: libpci3
+Status: install ok installed
+Architecture: amd64
+Source: pciutils
+Version: 1:3.13.0-2
+
+Package: libpciaccess0
+Status: install ok installed
+Architecture: amd64
+Source: libpciaccess (0.17-3)
+Version: 0.17-3+b3
+
+Package: libpcre2-8-0
+Status: install ok installed
+Architecture: amd64
+Source: pcre2
+Version: 10.46-1~deb13u3
+
+Package: libpcsclite1
+Status: install ok installed
+Architecture: amd64
+Source: pcsc-lite
+Version: 2.3.3-1
+
+Package: libperl5.40
+Status: install ok installed
+Architecture: amd64
+Source: perl
+Version: 5.40.1-6+deb13u1
+
+Package: libpixman-1-0
+Status: install ok installed
+Architecture: amd64
+Source: pixman
+Version: 0.44.0-3
+
+Package: libplymouth5
+Status: install ok installed
+Architecture: amd64
+Source: plymouth
+Version: 24.004.60-5
+
+Package: libpng16-16t64
+Status: install ok installed
+Architecture: amd64
+Source: libpng1.6
+Version: 1.6.48-1+deb13u6
+
+Package: libproc2-0
+Status: install ok installed
+Architecture: amd64
+Source: procps
+Version: 2:4.0.4-9
+
+Package: libpulse0
+Status: install ok installed
+Architecture: amd64
+Source: pulseaudio (17.0+dfsg1-2)
+Version: 17.0+dfsg1-2+b1
+
+Package: libpython3-stdlib
+Status: install ok installed
+Architecture: amd64
+Source: python3-defaults
+Version: 3.13.5-1
+
+Package: libpython3.13-minimal
+Status: install ok installed
+Architecture: amd64
+Source: python3.13
+Version: 3.13.5-2+deb13u5
+
+Package: libpython3.13-stdlib
+Status: install ok installed
+Architecture: amd64
+Source: python3.13
+Version: 3.13.5-2+deb13u5
+
+Package: libraw23t64
+Status: install ok installed
+Architecture: amd64
+Source: libraw
+Version: 0.21.4-2+deb13u1
+
+Package: libreadline8t64
+Status: install ok installed
+Architecture: amd64
+Source: readline
+Version: 8.2-6
+
+Package: libsamplerate0
+Status: install ok installed
+Architecture: amd64
+Source: libsamplerate (0.2.2-4)
+Version: 0.2.2-4+b2
+
+Package: libsdl2-2.0-0
+Status: install ok installed
+Architecture: amd64
+Source: libsdl2
+Version: 2.32.4+dfsg-1
+
+Package: libseccomp2
+Status: install ok installed
+Architecture: amd64
+Source: libseccomp
+Version: 2.6.0-2
+
+Package: libselinux1
+Status: install ok installed
+Architecture: amd64
+Source: libselinux
+Version: 3.8.1-1
+
+Package: libsemanage-common
+Status: install ok installed
+Architecture: all
+Source: libsemanage
+Version: 3.8.1-1
+
+Package: libsemanage2
+Status: install ok installed
+Architecture: amd64
+Source: libsemanage
+Version: 3.8.1-1
+
+Package: libsensors-config
+Status: install ok installed
+Architecture: all
+Source: lm-sensors
+Version: 1:3.6.2-2
+
+Package: libsensors5
+Status: install ok installed
+Architecture: amd64
+Source: lm-sensors
+Version: 1:3.6.2-2
+
+Package: libsepol2
+Status: install ok installed
+Architecture: amd64
+Source: libsepol
+Version: 3.8.1-1
+
+Package: libsframe1
+Status: install ok installed
+Architecture: amd64
+Source: binutils
+Version: 2.44-3
+
+Package: libsharpyuv0
+Status: install ok installed
+Architecture: amd64
+Source: libwebp
+Version: 1.5.0-0.1
+
+Package: libsm6
+Status: install ok installed
+Architecture: amd64
+Source: libsm
+Version: 2:1.2.6-1
+
+Package: libsmartcols1
+Status: install ok installed
+Architecture: amd64
+Source: util-linux
+Version: 2.41.5-0+deb13u1
+
+Package: libsndfile1
+Status: install ok installed
+Architecture: amd64
+Source: libsndfile
+Version: 1.2.2-2+deb13u1
+
+Package: libsqlite3-0
+Status: install ok installed
+Architecture: amd64
+Source: sqlite3
+Version: 3.46.1-7+deb13u2
+
+Package: libssl3t64
+Status: install ok installed
+Architecture: amd64
+Source: openssl
+Version: 3.5.10-1~deb13u1
+
+Package: libstdc++6
+Status: install ok installed
+Architecture: amd64
+Source: gcc-14
+Version: 14.2.0-19
+
+Package: libsystemd-shared
+Status: install ok installed
+Architecture: amd64
+Source: systemd
+Version: 257.13-1~deb13u1
+
+Package: libsystemd0
+Status: install ok installed
+Architecture: amd64
+Source: systemd
+Version: 257.13-1~deb13u1
+
+Package: libtext-charwidth-perl
+Status: install ok installed
+Architecture: amd64
+Source: libtext-charwidth-perl (0.04-11)
+Version: 0.04-11+b4
+
+Package: libtext-wrapi18n-perl
+Status: install ok installed
+Architecture: all
+Version: 0.06-10
+
+Package: libtiff6
+Status: install ok installed
+Architecture: amd64
+Source: tiff
+Version: 4.7.0-3+deb13u3
+
+Package: libtinfo6
+Status: install ok installed
+Architecture: amd64
+Source: ncurses
+Version: 6.5+20250216-2
+
+Package: libtirpc-common
+Status: install ok installed
+Architecture: all
+Source: libtirpc
+Version: 1.3.6+ds-1
+
+Package: libtirpc3t64
+Status: install ok installed
+Architecture: amd64
+Source: libtirpc
+Version: 1.3.6+ds-1
+
+Package: libudev1
+Status: install ok installed
+Architecture: amd64
+Source: systemd
+Version: 257.13-1~deb13u1
+
+Package: libunistring5
+Status: install ok installed
+Architecture: amd64
+Source: libunistring
+Version: 1.3-2
+
+Package: libunwind8
+Status: install ok installed
+Architecture: amd64
+Source: libunwind
+Version: 1.8.1-0.1
+
+Package: libusb-1.0-0
+Status: install ok installed
+Architecture: amd64
+Source: libusb-1.0
+Version: 2:1.0.28-1
+
+Package: libuuid1
+Status: install ok installed
+Architecture: amd64
+Source: util-linux
+Version: 2.41.5-0+deb13u1
+
+Package: libvorbis0a
+Status: install ok installed
+Architecture: amd64
+Source: libvorbis
+Version: 1.3.7-3
+
+Package: libvorbisenc2
+Status: install ok installed
+Architecture: amd64
+Source: libvorbis
+Version: 1.3.7-3
+
+Package: libvulkan1
+Status: install ok installed
+Architecture: amd64
+Source: vulkan-loader
+Version: 1.4.309.0-1
+
+Package: libwacom-common
+Status: install ok installed
+Architecture: all
+Source: libwacom
+Version: 2.14.0-1
+
+Package: libwacom9
+Status: install ok installed
+Architecture: amd64
+Source: libwacom
+Version: 2.14.0-1
+
+Package: libwayland-client0
+Status: install ok installed
+Architecture: amd64
+Source: wayland
+Version: 1.23.1-3
+
+Package: libwayland-cursor0
+Status: install ok installed
+Architecture: amd64
+Source: wayland
+Version: 1.23.1-3
+
+Package: libwayland-egl1
+Status: install ok installed
+Architecture: amd64
+Source: wayland
+Version: 1.23.1-3
+
+Package: libwayland-server0
+Status: install ok installed
+Architecture: amd64
+Source: wayland
+Version: 1.23.1-3
+
+Package: libwebp7
+Status: install ok installed
+Architecture: amd64
+Source: libwebp
+Version: 1.5.0-0.1
+
+Package: libwebpdemux2
+Status: install ok installed
+Architecture: amd64
+Source: libwebp
+Version: 1.5.0-0.1
+
+Package: libwebpmux3
+Status: install ok installed
+Architecture: amd64
+Source: libwebp
+Version: 1.5.0-0.1
+
+Package: libwrap0
+Status: install ok installed
+Architecture: amd64
+Source: tcp-wrappers
+Version: 7.6.q-36
+
+Package: libwtmpdb0
+Status: install ok installed
+Architecture: amd64
+Source: wtmpdb
+Version: 0.73.0-3+deb13u1
+
+Package: libx11-6
+Status: install ok installed
+Architecture: amd64
+Source: libx11
+Version: 2:1.8.12-1
+
+Package: libx11-data
+Status: install ok installed
+Architecture: all
+Source: libx11
+Version: 2:1.8.12-1
+
+Package: libx11-xcb1
+Status: install ok installed
+Architecture: amd64
+Source: libx11
+Version: 2:1.8.12-1
+
+Package: libxau6
+Status: install ok installed
+Architecture: amd64
+Source: libxau
+Version: 1:1.0.11-1
+
+Package: libxaw7
+Status: install ok installed
+Architecture: amd64
+Source: libxaw
+Version: 2:1.0.16-1
+
+Package: libxcb-dri3-0
+Status: install ok installed
+Architecture: amd64
+Source: libxcb (1.17.0-2)
+Version: 1.17.0-2+b1
+
+Package: libxcb-glx0
+Status: install ok installed
+Architecture: amd64
+Source: libxcb (1.17.0-2)
+Version: 1.17.0-2+b1
+
+Package: libxcb-present0
+Status: install ok installed
+Architecture: amd64
+Source: libxcb (1.17.0-2)
+Version: 1.17.0-2+b1
+
+Package: libxcb-randr0
+Status: install ok installed
+Architecture: amd64
+Source: libxcb (1.17.0-2)
+Version: 1.17.0-2+b1
+
+Package: libxcb-shm0
+Status: install ok installed
+Architecture: amd64
+Source: libxcb (1.17.0-2)
+Version: 1.17.0-2+b1
+
+Package: libxcb-sync1
+Status: install ok installed
+Architecture: amd64
+Source: libxcb (1.17.0-2)
+Version: 1.17.0-2+b1
+
+Package: libxcb-xfixes0
+Status: install ok installed
+Architecture: amd64
+Source: libxcb (1.17.0-2)
+Version: 1.17.0-2+b1
+
+Package: libxcb1
+Status: install ok installed
+Architecture: amd64
+Source: libxcb (1.17.0-2)
+Version: 1.17.0-2+b1
+
+Package: libxcursor1
+Status: install ok installed
+Architecture: amd64
+Source: libxcursor
+Version: 1:1.2.3-1
+
+Package: libxcvt0
+Status: install ok installed
+Architecture: amd64
+Source: libxcvt
+Version: 0.1.3-1
+
+Package: libxdmcp6
+Status: install ok installed
+Architecture: amd64
+Source: libxdmcp
+Version: 1:1.1.5-1
+
+Package: libxdo3
+Status: install ok installed
+Architecture: amd64
+Source: xdotool
+Version: 1:3.20160805.1-5.1
+
+Package: libxext6
+Status: install ok installed
+Architecture: amd64
+Source: libxext (2:1.3.4-1)
+Version: 2:1.3.4-1+b3
+
+Package: libxfixes3
+Status: install ok installed
+Architecture: amd64
+Source: libxfixes (1:6.0.0-2)
+Version: 1:6.0.0-2+b4
+
+Package: libxfont2
+Status: install ok installed
+Architecture: amd64
+Source: libxfont
+Version: 1:2.0.6-1+deb13u1
+
+Package: libxi6
+Status: install ok installed
+Architecture: amd64
+Source: libxi
+Version: 2:1.8.2-1
+
+Package: libxinerama1
+Status: install ok installed
+Architecture: amd64
+Source: libxinerama (2:1.1.4-3)
+Version: 2:1.1.4-3+b4
+
+Package: libxkbcommon0
+Status: install ok installed
+Architecture: amd64
+Source: libxkbcommon
+Version: 1.7.0-2
+
+Package: libxkbfile1
+Status: install ok installed
+Architecture: amd64
+Source: libxkbfile (1:1.1.0-1)
+Version: 1:1.1.0-1+b4
+
+Package: libxml2
+Status: install ok installed
+Architecture: amd64
+Version: 2.12.7+dfsg+really2.9.14-2.1+deb13u3
+
+Package: libxmu6
+Status: install ok installed
+Architecture: amd64
+Source: libxmu (2:1.1.3-3)
+Version: 2:1.1.3-3+b4
+
+Package: libxmuu1
+Status: install ok installed
+Architecture: amd64
+Source: libxmu (2:1.1.3-3)
+Version: 2:1.1.3-3+b4
+
+Package: libxpm4
+Status: install ok installed
+Architecture: amd64
+Source: libxpm
+Version: 1:3.5.17-1+deb13u1
+
+Package: libxrandr2
+Status: install ok installed
+Architecture: amd64
+Source: libxrandr (2:1.5.4-1)
+Version: 2:1.5.4-1+b3
+
+Package: libxrender1
+Status: install ok installed
+Architecture: amd64
+Source: libxrender
+Version: 1:0.9.12-1
+
+Package: libxshmfence1
+Status: install ok installed
+Architecture: amd64
+Source: libxshmfence
+Version: 1.3.3-1
+
+Package: libxss1
+Status: install ok installed
+Architecture: amd64
+Source: libxss (1:1.2.3-1)
+Version: 1:1.2.3-1+b3
+
+Package: libxt6t64
+Status: install ok installed
+Architecture: amd64
+Source: libxt (1:1.2.1-1.2)
+Version: 1:1.2.1-1.2+b2
+
+Package: libxtables12
+Status: install ok installed
+Architecture: amd64
+Source: iptables
+Version: 1.8.11-2
+
+Package: libxtst6
+Status: install ok installed
+Architecture: amd64
+Source: libxtst
+Version: 2:1.2.5-1
+
+Package: libxxf86vm1
+Status: install ok installed
+Architecture: amd64
+Source: libxxf86vm (1:1.1.4-1)
+Version: 1:1.1.4-1+b4
+
+Package: libxxhash0
+Status: install ok installed
+Architecture: amd64
+Source: xxhash
+Version: 0.8.3-2
+
+Package: libz3-4
+Status: install ok installed
+Architecture: amd64
+Source: z3
+Version: 4.13.3-1
+
+Package: libzip5
+Status: install ok installed
+Architecture: amd64
+Source: libzip
+Version: 1.11.3-2
+
+Package: libzstd1
+Status: install ok installed
+Architecture: amd64
+Source: libzstd
+Version: 1.5.7+dfsg-1+deb13u1
+
+Package: linux-base
+Status: install ok installed
+Architecture: all
+Version: 4.12.1
+
+Package: linux-image-6.12.122+deb13-amd64
+Status: install ok installed
+Architecture: amd64
+Source: linux-signed-amd64 (6.12.122+1)
+Version: 6.12.122-1
+
+Package: linux-image-amd64
+Status: install ok installed
+Architecture: amd64
+Source: linux-signed-amd64 (6.12.122+1)
+Version: 6.12.122-1
+
+Package: linux-libc-dev
+Status: install ok installed
+Architecture: all
+Source: linux
+Version: 6.12.122-1
+
+Package: login
+Status: install ok installed
+Architecture: amd64
+Source: util-linux (2.41.5-0+deb13u1)
+Version: 1:4.16.0-2+really2.41.5-0+deb13u1
+
+Package: login.defs
+Status: install ok installed
+Architecture: all
+Source: shadow
+Version: 1:4.17.5-0+deb13u1
+
+Package: logsave
+Status: install ok installed
+Architecture: amd64
+Source: e2fsprogs (1.47.2-3)
+Version: 1.47.2-3+b12
+
+Package: mawk
+Status: install ok installed
+Architecture: amd64
+Version: 1.3.4.20250131-1
+
+Package: media-types
+Status: install ok installed
+Architecture: all
+Version: 13.0.0
+
+Package: mesa-libgallium
+Status: install ok installed
+Architecture: amd64
+Source: mesa
+Version: 25.0.7-2+deb13u1
+
+Package: mount
+Status: install ok installed
+Architecture: amd64
+Source: util-linux
+Version: 2.41.5-0+deb13u1
+
+Package: nano
+Status: install ok installed
+Architecture: amd64
+Version: 8.4-1+deb13u1
+
+Package: ncurses-base
+Status: install ok installed
+Architecture: all
+Source: ncurses
+Version: 6.5+20250216-2
+
+Package: ncurses-bin
+Status: install ok installed
+Architecture: amd64
+Source: ncurses
+Version: 6.5+20250216-2
+
+Package: netbase
+Status: install ok installed
+Architecture: all
+Version: 6.5
+
+Package: nftables
+Status: install ok installed
+Architecture: amd64
+Version: 1.1.3-1
+
+Package: openssh-client
+Status: install ok installed
+Architecture: amd64
+Source: openssh
+Version: 1:10.0p1-7+deb13u4
+
+Package: openssh-server
+Status: install ok installed
+Architecture: amd64
+Source: openssh
+Version: 1:10.0p1-7+deb13u4
+
+Package: openssh-sftp-server
+Status: install ok installed
+Architecture: amd64
+Source: openssh
+Version: 1:10.0p1-7+deb13u4
+
+Package: openssl-provider-legacy
+Status: install ok installed
+Architecture: amd64
+Source: openssl
+Version: 3.5.10-1~deb13u1
+
+Package: passwd
+Status: install ok installed
+Architecture: amd64
+Source: shadow
+Version: 1:4.17.5-0+deb13u1
+
+Package: pci.ids
+Status: install ok installed
+Architecture: all
+Version: 0.0~2025.06.09-1
+
+Package: pciutils
+Status: install ok installed
+Architecture: amd64
+Version: 1:3.13.0-2
+
+Package: perl
+Status: install ok installed
+Architecture: amd64
+Version: 5.40.1-6+deb13u1
+
+Package: perl-base
+Status: install ok installed
+Architecture: amd64
+Source: perl
+Version: 5.40.1-6+deb13u1
+
+Package: perl-modules-5.40
+Status: install ok installed
+Architecture: all
+Source: perl
+Version: 5.40.1-6+deb13u1
+
+Package: plymouth
+Status: install ok installed
+Architecture: amd64
+Version: 24.004.60-5
+
+Package: procps
+Status: install ok installed
+Architecture: amd64
+Version: 2:4.0.4-9
+
+Package: python3
+Status: install ok installed
+Architecture: amd64
+Source: python3-defaults
+Version: 3.13.5-1
+
+Package: python3-minimal
+Status: install ok installed
+Architecture: amd64
+Source: python3-defaults
+Version: 3.13.5-1
+
+Package: python3.13
+Status: install ok installed
+Architecture: amd64
+Version: 3.13.5-2+deb13u5
+
+Package: python3.13-minimal
+Status: install ok installed
+Architecture: amd64
+Source: python3.13
+Version: 3.13.5-2+deb13u5
+
+Package: readline-common
+Status: install ok installed
+Architecture: all
+Source: readline
+Version: 8.2-6
+
+Package: runit-helper
+Status: install ok installed
+Architecture: all
+Source: dh-runit
+Version: 2.16.4
+
+Package: sed
+Status: install ok installed
+Architecture: amd64
+Version: 4.9-2+deb13u1
+
+Package: sensible-utils
+Status: install ok installed
+Architecture: all
+Version: 0.0.25
+
+Package: sqv
+Status: install ok installed
+Architecture: amd64
+Source: rust-sequoia-sqv (1.3.0-3)
+Version: 1.3.0-3+b2
+
+Package: sudo
+Status: install ok installed
+Architecture: amd64
+Version: 1.9.16p2-3+deb13u9
+
+Package: systemd
+Status: install ok installed
+Architecture: amd64
+Version: 257.13-1~deb13u1
+
+Package: systemd-sysv
+Status: install ok installed
+Architecture: amd64
+Source: systemd
+Version: 257.13-1~deb13u1
+
+Package: systemd-timesyncd
+Status: install ok installed
+Architecture: amd64
+Source: systemd
+Version: 257.13-1~deb13u1
+
+Package: sysvinit-utils
+Status: install ok installed
+Architecture: amd64
+Source: sysvinit
+Version: 3.14-4
+
+Package: tar
+Status: install ok installed
+Architecture: amd64
+Version: 1.35+dfsg-3.1
+
+Package: triggerhappy
+Status: install ok installed
+Architecture: amd64
+Source: triggerhappy (0.5.0-1.1)
+Version: 0.5.0-1.1+b3
+
+Package: tzdata
+Status: install ok installed
+Architecture: all
+Version: 2026f-0+deb13u1
+
+Package: ucf
+Status: install ok installed
+Architecture: all
+Version: 3.0052
+
+Package: udev
+Status: install ok installed
+Architecture: amd64
+Source: systemd
+Version: 257.13-1~deb13u1
+
+Package: usbutils
+Status: install ok installed
+Architecture: amd64
+Version: 1:018-2
+
+Package: util-linux
+Status: install ok installed
+Architecture: amd64
+Version: 2.41.5-0+deb13u1
+
+Package: wpasupplicant
+Status: install ok installed
+Architecture: amd64
+Source: wpa
+Version: 2:2.10-24+deb13u2
+
+Package: x11-common
+Status: install ok installed
+Architecture: all
+Source: xorg
+Version: 1:7.7+24+deb13u1
+
+Package: x11-xkb-utils
+Status: install ok installed
+Architecture: amd64
+Version: 7.7+9
+
+Package: xauth
+Status: install ok installed
+Architecture: amd64
+Version: 1:1.1.2-1.1
+
+Package: xdotool
+Status: install ok installed
+Architecture: amd64
+Version: 1:3.20160805.1-5.1
+
+Package: xinit
+Status: install ok installed
+Architecture: amd64
+Version: 1.4.2-1
+
+Package: xkb-data
+Status: install ok installed
+Architecture: all
+Source: xkeyboard-config
+Version: 2.42-1
+
+Package: xserver-common
+Status: install ok installed
+Architecture: all
+Source: xorg-server
+Version: 2:21.1.16-1.3+deb13u4
+
+Package: xserver-xorg-core
+Status: install ok installed
+Architecture: amd64
+Source: xorg-server
+Version: 2:21.1.16-1.3+deb13u4
+
+Package: xserver-xorg-input-libinput
+Status: install ok installed
+Architecture: amd64
+Version: 1.5.0-1
+
+Package: xserver-xorg-legacy
+Status: install ok installed
+Architecture: amd64
+Source: xorg-server
+Version: 2:21.1.16-1.3+deb13u4
+
+Package: xz-utils
+Status: install ok installed
+Architecture: amd64
+Version: 5.8.1-1+deb13u2
+
+Package: zlib1g
+Status: install ok installed
+Architecture: amd64
+Source: zlib
+Version: 1:1.3.dfsg+really1.3.1-1+deb13u1
+
+Package: zstd
+Status: install ok installed
+Architecture: amd64
+Source: libzstd
+Version: 1.5.7+dfsg-1+deb13u1
+
