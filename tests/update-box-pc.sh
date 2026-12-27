@@ -29,7 +29,7 @@ done
 
 # fresh: a stick as pc/mkimage.sh makes it, and a newer kernel in /boot.
 fresh() {
-    rm -rf "$T/efi" "$T/boot" "$T/modules"
+    rm -rf "${T:?}/efi" "${T:?}/boot" "${T:?}/modules"
     mkdir -p "$T/efi/EFI/debian" "$T/boot" "$T/modules/6.12.9+x-amd64" "$T/modules/6.12.10+x-amd64"
     echo "old kernel" > "$T/efi/vmlinuz"; echo "old initrd" > "$T/efi/initrd.img"
     cp "$T/efi/vmlinuz" "$T/boot/vmlinuz-6.12.9+x-amd64"; cp "$T/efi/initrd.img" "$T/boot/initrd.img-6.12.9+x-amd64"

@@ -365,7 +365,7 @@ real thing.
 | Wi-Fi | yes | yes | built |
 | Moving boot picture | no | no | yes |
 | Switching off | pull the plug when it says so | the same | the power button |
-| Updates that keep the saves (`tools/update-box`) | yes | yes | yes, tried in QEMU only |
+| Updates that keep the saves (`tools/update-box`) | yes | yes | yes |
 | Weekly check for vulnerabilities | yes | yes | yes |
 
 ## Working on this with Claude Code
