@@ -11,7 +11,9 @@ controller and the moving boot picture were all fine, at 60 frames a second with
 the processor 96% idle. From power-on to Total Replay took about 53 seconds, 22
 of them the PC's own firmware, from a slow stick. A wireless Xbox controller,
 its menu buttons and switching off with the power button worked too.
-Not tried on a real PC yet: Secure Boot switched on, and Wi-Fi.
+With Secure Boot switched on it starts just the same (2026-12-27), here with the
+boot files `tools/update-box kernel` had put in place; the kernel reports
+"Secure boot enabled". Not tried on a real PC yet: Wi-Fi.
 
 ## How it differs from the Apple TV version
 
