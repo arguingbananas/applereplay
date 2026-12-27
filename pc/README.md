@@ -5,8 +5,12 @@ firmware: a USB stick that boots straight to Total Replay. The first machine
 it is meant for is a small Intel desktop (Skylake, Intel HD 530 graphics)
 under a TV.
 
-**State: it boots in QEMU. It hasn't been tried on a real PC yet**, so picture,
-sound and speed on one are unknown.
+**State: it works on the first real PC it was tried on**, a ThinkCentre M900
+Tiny on a 1080p TV over HDMI (2026-12-26): picture, sound, a wired Xbox
+controller and the moving boot picture were all fine, at 60 frames a second with
+the processor 96% idle. From power-on to Total Replay took about 53 seconds, 22
+of them the PC's own firmware, from a slow stick. Not tried on a real PC yet:
+Secure Boot switched on, Wi-Fi, wireless controllers and the power button.
 
 ## How it differs from the Apple TV version
 
@@ -39,13 +43,15 @@ tests/run pc                      # TEST_QEMU=1 boots it, Secure Boot off and on
 ```
 
 Write it to a stick of 8 GB or more as the main README describes, with
-`out/pc/applereplay-pc.img`, and choose the stick in the PC's boot menu. The PC
-has to start it in UEFI mode: if its firmware setup says "Legacy" or "BIOS",
-switch it to UEFI, or to the setting that allows both.
+`out/pc/applereplay-pc.img`, and choose the stick in the PC's boot menu: its
+UEFI entry, if it is listed twice. On the ThinkCentre that menu is F12 (or
+Enter) at power-on, and nothing had to change in the firmware setup, although
+the PC's own system starts in legacy mode. If there is no UEFI entry, look in
+the setup for a "Legacy" or "BIOS" setting and switch it to UEFI, or to the one
+that allows both.
 
 ## Not there yet
 
-- Trying it on a real PC.
 - `tools/update-box`: it knows only the Apple TV systems. For now an update
   means writing the stick again, which loses the saves.
 - A weekly check for vulnerabilities, as the Apple TV image has. `env/vuln-check

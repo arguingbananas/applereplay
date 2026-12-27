@@ -348,7 +348,7 @@ on this page is still the one to use; this one is for trying, on a spare stick.
 ## The 64-bit PC version (experimental)
 
 [`pc/`](pc/README.md) builds a USB stick that starts the same games box on an
-ordinary 64-bit PC with UEFI firmware. So far it has only run in an emulator.
+ordinary 64-bit PC with UEFI firmware. So far it has run on one real PC.
 
 ## Working on this with Claude Code
 
