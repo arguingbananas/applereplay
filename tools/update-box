@@ -49,6 +49,13 @@
 #                                      (UPDATE_BOX_SYSTEM=test: the test image's)
 #   tools/update-box system --rollback [host]
 #                                      boot the previous system again
+# The 64-bit PC (pc/), as host apple@applereplay-pc.local: status, linapple
+# (the one in out/pc/rootfs.tar: pc/build.sh), rollback, packages, overlay,
+# totalreplay, wifi and pad as above, and
+#   tools/update-box kernel [--check|--rollback] host
+#                                      its packages bring Debian's new kernels;
+#                                      this starts the PC on the newest one, with
+#                                      pc/grub.cfg's boot flags, and reboots it
 #   tools/update-box wifi [host]       set the Wi-Fi network (asks for its name
 #                                      and password here; only a hashed key
 #                                      goes to the box) and join it
@@ -87,6 +94,7 @@ wifi:--check) check_only=1; shift ;;
 wifi:--off) wifi_off=1; shift ;;
 esac
 host=${1:-apple@applereplay.local}
+case $host in *@* | *box) ;; *.*) host=apple@$host ;; esac   # applereplay-pc.local
 PREV=/usr/local/lib/totalreplay/previous
 
 die() { echo "update-box: $*" >&2; exit 1; }
@@ -135,8 +143,13 @@ upload_kernel_tool() {
 # is_buildroot RELEASE: the box runs the Buildroot system (buildroot/), not
 # the Debian image.
 is_buildroot() { case $(echo "$1" | val APPLEREPLAY_SYSTEM) in buildroot-*) return 0 ;; esac; return 1; }
+# debian_only: stops at the Buildroot system, and sets pc when it is the
+# 64-bit PC's (pc/).
+pc='' at=''   # at: the host, for the commands messages name
 debian_only() {
-    if is_buildroot "$(box cat /etc/applereplay-release 2>/dev/null)"; then
+    r=$(box cat /etc/applereplay-release 2>/dev/null) || true
+    if [ "$(echo "$r" | val TARGET)" = pc ]; then pc=1 at=" $host"; fi
+    if is_buildroot "$r"; then
         die "$host runs the Buildroot system, which is updated as a whole: tools/update-box system"
     fi
 }
@@ -178,6 +191,7 @@ linapple() {
     box true || die "can't reach $host"
     debian_only
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
+    if [ -n "$pc" ]; then linapple_pc; return; fi
     "$PROJECT/env/linapple-src"
     [ -x "$OUT/devroot/usr/bin/setarch" ] || "$PROJECT/env/devroot" init
     "$PROJECT/env/devroot" build
@@ -224,6 +238,52 @@ linapple() {
     fi
 }
 
+# The PC's linapple is the one its image build made: there is no devroot for
+# it, and pc/build.sh takes minutes.
+linapple_pc() {
+    pcr=$OUT/pc/rootfs.tar
+    [ -f "$pcr" ] || die "no out/pc/rootfs.tar: run pc/build.sh, whose linapple this installs"
+    new=$(env -u LINAPPLE_REF "$PROJECT/env/linapple-src" describe)
+    built=$(tar -xOf "$pcr" ./etc/applereplay-release)
+    for k in LINAPPLE_REF LINAPPLE_PATCHES; do
+        [ "$(echo "$built" | val $k)" = "$(echo "$new" | val $k)" ] ||
+            die "out/pc/rootfs.tar has another linapple than the repo's pin and patches: run pc/build.sh"
+    done
+    d=$OUT/test/update-box-linapple-pc
+    rm -rf "$d" && mkdir -p "$d"
+    tar -xOf "$pcr" ./usr/local/bin/linapple-sdl2 > "$d/linapple-sdl2"
+    sum2=$(sha256sum < "$d/linapple-sdl2" | cut -d' ' -f1)
+    [ "$sum2" = "$(echo "$built" | val LINAPPLE_SDL2_SHA256)" ] || die "out/pc/rootfs.tar's linapple isn't the one its release file names"
+    if [ "$(box 'sha256sum < /usr/local/bin/linapple-sdl2' | cut -d' ' -f1)" = "$sum2" ]; then
+        echo "linapple: up to date"
+        return 0
+    fi
+    when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    box 'rm -rf /tmp/update-box && mkdir /tmp/update-box'
+    box 'cat > /tmp/update-box/linapple-sdl2' < "$d/linapple-sdl2"
+    {
+        echo "$new"
+        echo "LINAPPLE_SDL2_SHA256=$sum2"
+        echo "LINAPPLE_UPDATED=\"$when from the build of tree $(echo "$built" | val APPLEREPLAY_TREE) by tools/update-box\""
+    } | box 'cat > /tmp/update-box/release-linapple'
+    box "set -eu
+        cd /tmp/update-box
+        [ \"\$(sha256sum < linapple-sdl2 | cut -d' ' -f1)\" = $sum2 ] || { echo 'linapple-sdl2 arrived damaged' >&2; exit 1; }
+        chmod 755 linapple-sdl2
+        if ldd linapple-sdl2 | grep 'not found'; then echo 'missing libraries on the PC' >&2; exit 1; fi
+        sudo mkdir -p $PREV
+        sudo cp -p /usr/local/bin/linapple-sdl2 /etc/applereplay-release $PREV/
+        grep -v -E '^(LINAPPLE_REF|LINAPPLE_PATCHES|LINAPPLE_SDL2_SHA256|LINAPPLE_UPDATED)=' /etc/applereplay-release > release-new
+        cat release-linapple >> release-new
+        sudo install -m 755 linapple-sdl2 /usr/local/bin/linapple-sdl2
+        sudo install -m 644 release-new /etc/applereplay-release
+        cd / && rm -rf /tmp/update-box
+        sudo pkill -x linapple-sdl2 || true" || die "installing linapple failed on $host"
+    wait_running
+    echo "Updated $host's linapple to $(echo "$new" | val LINAPPLE_REF | cut -c1-12) with $(echo "$new" | patches_of)"
+    echo "Undo with: tools/update-box rollback $host"
+}
+
 rollback() {
     debian_only
     box "test -f $PREV/linapple-sdl2 && test -f $PREV/applereplay-release" ||
@@ -232,7 +292,7 @@ rollback() {
     # Only the linapple lines go back: what later updates wrote stays.
     box "set -eu
         sudo install -m 755 $PREV/linapple-sdl2 /usr/local/bin/linapple-sdl2
-        sudo install -m 755 $PREV/linapple-sdl1 /usr/local/bin/linapple-sdl1
+        [ ! -f $PREV/linapple-sdl1 ] || sudo install -m 755 $PREV/linapple-sdl1 /usr/local/bin/linapple-sdl1
         sudo $K release-merge $PREV/applereplay-release '^LINAPPLE_'
         sudo rm -rf $PREV
         sudo pkill -x linapple-sdl2 || true"
@@ -300,6 +360,10 @@ run_later() {
 swaps() {
     f=${UPDATE_BOX_SWAPS:-$TOOLS/package-swaps}
     st=${UPDATE_BOX_STATUS:-$PROJECT/docs/image-packages.status}
+    if [ -n "$pc" ]; then
+        f=${UPDATE_BOX_SWAPS:-$TOOLS/package-swaps-pc}
+        st=${UPDATE_BOX_STATUS:-$PROJECT/docs/image-packages-pc.status}
+    fi
     [ -f "$f" ] || return 0
     grep -vE '^[[:space:]]*(#|$)' "$f" | while read -r old new extra; do
         [ -n "$new" ] && [ -z "$extra" ] || die "$f: one OLD NEW pair (or + NEW) per line, not: $old $new $extra"
@@ -307,8 +371,8 @@ swaps() {
             [ "$n" != + ] || [ "$old $new" != "+ $new" ] || [ "$new" = + ] || continue
             echo "$n" | grep -qxE '[a-z0-9][a-z0-9+.-]*' || die "$f: not a Debian package name: $n"
         done
-        grep -qxF "Package: $new" "$st" || die "$f: $new isn't in the recorded image (docs/image-packages.status)"
-        ! grep -qxF "Package: $old" "$st" || die "$f: $old is still in the recorded image (docs/image-packages.status)"
+        grep -qxF "Package: $new" "$st" || die "$f: $new isn't in the recorded image (${st#"$PROJECT"/})"
+        ! grep -qxF "Package: $old" "$st" || die "$f: $old is still in the recorded image (${st#"$PROJECT"/})"
         echo "$old $new"
     done
 }
@@ -373,6 +437,79 @@ packages_buildroot() {
     esac
 }
 
+# The 64-bit PC's: all of Debian's, the kernel too. A new kernel comes beside
+# the running one (Debian names each release's apart), so nothing changes
+# under it; tools/update-box kernel then starts the PC on it.
+packages_pc() {
+    vuln() { "${UPDATE_BOX_VULN:-$PROJECT/env/vuln-check}" --pc --status "$OUT/test/box-dpkg-status" | sed 's/^/  /' || true; }
+    # Without what Debian only recommends (AppArmor with a kernel), as in the image.
+    echo "Fetching Debian's package lists on the PC..."
+    box 'sudo apt-get update -qq' >/dev/null || die "couldn't fetch Debian's package lists on $host"
+    sim=$(box 'apt-get -s --no-install-recommends upgrade --with-new-pkgs 2>&1') || { echo "$sim" | tail -5 >&2; die "apt couldn't work out the upgrade on $host"; }
+    plan=$(echo "$sim" | sed -n 's/^Inst \([^ ]*\) .*(\([^ ]*\) .*/\1 \2/p')
+    n=$(echo "$plan" | grep -c . || true)
+    box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
+    echo "Fixed vulnerabilities the PC lacks now:"
+    vuln
+    # Packages newer images have and this PC lacks (tools/package-swaps-pc:
+    # only added, "+ NEW").
+    pending=
+    if [ -n "$list" ]; then
+        box 'cat > /tmp/update-box-swap' < "$TOOLS/update-box-swap" &&
+            box "sudo install -m 755 /tmp/update-box-swap $SW && rm /tmp/update-box-swap" ||
+            die "couldn't put update-box-swap on $host"
+        # shellcheck disable=SC2086  # names checked by swaps(): split on purpose
+        pending=$(box "$SW pending" $list) || die "couldn't check $host's packages for additions"
+    fi
+    if [ -n "$pending" ]; then
+        echo "packages: to add (tools/package-swaps-pc): $(swap_words "$pending")"
+        box "sudo $SW trust" || die "$host's apt doesn't trust only Debian's signed archive: not adding anything"
+        [ -z "$check_only" ] || [ "$n" -gt 0 ] || { echo "  -> tools/update-box packages $host"; return 0; }
+    fi
+    if [ "$n" -eq 0 ] && [ -z "$pending" ]; then
+        echo "packages: up to date"
+        kernel_pc_due
+        return 0
+    fi
+    if [ "$n" -gt 0 ]; then
+        echo "packages: $n to upgrade:"
+        echo "$plan" | sed 's/^/  /'
+    fi
+    [ -z "$check_only" ] || { echo "  -> tools/update-box packages $host"; return 0; }
+    added=
+    if [ -n "$pending" ]; then
+        sed -n 's/^Package: //p' "${UPDATE_BOX_STATUS:-$PROJECT/docs/image-packages-pc.status}" |
+            box 'cat > /tmp/update-box-image-packages' || die "couldn't send the recorded image's package list to $host"
+        # shellcheck disable=SC2086
+        box "sudo $SW apply --image /tmp/update-box-image-packages" $pending || die "adding failed on $host (see above)"
+        added=", $(swap_words "$pending")"
+    fi
+    echo "Upgrading (Total Replay restarts at the end)..."
+    when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    box "set -eu
+        sudo DEBIAN_FRONTEND=noninteractive apt-get -y -q -o Dpkg::Options::=--force-confold \
+            --no-install-recommends upgrade --with-new-pkgs > /tmp/update-box-apt.log 2>&1 ||
+            { tail -20 /tmp/update-box-apt.log >&2; exit 1; }
+        sudo apt-get clean
+        grep -v '^PACKAGES_UPDATED=' /etc/applereplay-release > /tmp/release-new
+        echo 'PACKAGES_UPDATED=\"$when: $n upgraded$added by tools/update-box\"' >> /tmp/release-new
+        sudo install -m 644 /tmp/release-new /etc/applereplay-release
+        rm -f /tmp/release-new
+        if ldd /usr/local/bin/linapple-sdl2 | grep 'not found'; then
+            echo 'linapple is missing libraries after the upgrade' >&2; exit 1
+        fi
+        sudo pkill -x linapple-sdl2 || true" || die "the upgrade failed on $host (see above)"
+    wait_running
+    box 'cat /var/lib/dpkg/status' > "$OUT/test/box-dpkg-status"
+    echo "Fixed vulnerabilities the PC still lacks:"
+    vuln
+    echo "Upgraded $n packages on $host$added"
+    kernel_pc_due
+    if [ -z "$kernel_due" ] && echo "$plan" | grep -q -E '^(libc6|libc-bin|systemd|libsystemd0|udev|dbus|openssh-server|libssl3t64|xserver-xorg-core|libsdl2-2.0-0) '; then
+        echo "A reboot is advisable (libc, systemd, OpenSSH, OpenSSL, X or SDL was upgraded): switch the PC off and on"
+    fi
+}
+
 packages() {
     mkdir -p "$OUT/test"   # for the box's package list, below
     list=$(swaps) || exit 1
@@ -383,6 +520,11 @@ packages() {
     debian_only
     box true || die "can't reach $host"
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
+    if [ -n "$pc" ]; then
+        list=$(swaps) || exit 1
+        packages_pc
+        return
+    fi
     echo "Fetching Debian's package lists on the box..."
     box 'sudo apt-get update -qq' >/dev/null
     # Installed kernel packages, held already ("hold ok installed") or not.
@@ -508,6 +650,7 @@ packages() {
 # none: nothing to do.
 overlay_actions() {
     case $1 in
+    /usr/local/lib/totalreplay/sound-output) echo "kiosk $1" ;;
     /etc/initramfs-tools/* | /etc/plymouth/* | /usr/share/plymouth/*) echo "mach_kernel $1" ;;
     /usr/local/lib/totalreplay/remote-hold | /usr/local/lib/totalreplay/pad-select | /usr/local/sbin/applereplay-pad-pair) echo "none $1" ;;
     /usr/local/lib/totalreplay/* | /usr/local/bin/totalreplay-kiosk | /etc/X11/* | /etc/asound.conf) echo "kiosk $1" ;;
@@ -547,6 +690,11 @@ logo/BootLogo.png /usr/share/plymouth/themes/applereplay/BootLogo.png"
 # the box's /usr/local/lib/totalreplay/overlay.sha256 (the image's lists
 # overlay/ only; an update adds the extras).
 overlay_manifest() {
+    if [ -n "$pc" ]; then
+        (cd "$OVDIR" && find . -type f | LC_ALL=C sort | while read -r f; do echo "$(sha256sum < "$f" | cut -d' ' -f1)  ${f#.}"; done)
+        echo "$(sha256sum < "$PROJECT/tools/fps" | cut -d' ' -f1)  /usr/local/bin/fps"
+        return
+    fi
     # The files git knows or would add (not ignored ones such as editor
     # backups), as they are in the working tree.
     (cd "$PROJECT/overlay" && git ls-files -co --exclude-standard | LC_ALL=C sort | while read -r f; do
@@ -564,11 +712,16 @@ overlay_manifest() {
 overlay_compare() {
     W=$OUT/test/update-box-overlay
     rm -rf "$W" && mkdir -p "$W"
+    OVDIR=$PROJECT/overlay
+    if [ -n "$pc" ]; then   # as pc/build.sh puts it together
+        OVDIR=$PROJECT/out/test/update-box-overlay-pc
+        "$PROJECT/pc/stage-overlay" "$OVDIR" || die "couldn't put the PC's files together"
+    fi
     overlay_manifest > "$W/manifest"
     # The box's versions of the same paths (root reads them: some are 0600),
     # and the manifest its image or last overlay update left, if any.
     # The boot partition is mounted for this (noauto), and unmounted after.
-    cut -c67- "$W/manifest" | box 'sudo sh -c "m=; mountpoint -q /boot/atv || { mount /boot/atv && m=1; }; while read -r p; do if [ -f \"\$p\" ]; then echo \"\$(sha256sum < \"\$p\" | cut -d\" \" -f1)  \$p\"; else echo \"-  \$p\"; fi; done; [ -z \"\$m\" ] || umount /boot/atv"' > "$W/box"
+    cut -c67- "$W/manifest" | box 'sudo sh -c "m=; [ '"${pc:-0}"' = 1 ] || mountpoint -q /boot/atv || { mount /boot/atv && m=1; }; while read -r p; do if [ -f \"\$p\" ]; then echo \"\$(sha256sum < \"\$p\" | cut -d\" \" -f1)  \$p\"; else echo \"-  \$p\"; fi; done; [ -z \"\$m\" ] || umount /boot/atv"' > "$W/box"
     [ "$(grep -c . "$W/box")" = "$(grep -c . "$W/manifest")" ] ||
         die "$host answered for $(grep -c . "$W/box") of the $(grep -c . "$W/manifest") files; can't tell what's up to date"
     box 'cat /usr/local/lib/totalreplay/overlay.sha256 2>/dev/null' > "$W/box-manifest" || true
@@ -604,6 +757,8 @@ overlay() {
     : > "$W/plan"
     while read -r p; do overlay_actions "$p" >> "$W/plan"; done < "$W/install"
     while read -r p; do [ -z "$p" ] || overlay_actions "$p" >> "$W/plan"; done < "$W/removed"
+    # The PC makes its own initramfs, from its own packages.
+    [ -z "$pc" ] || sed -i 's/^mach_kernel /initramfs /' "$W/plan"
     n=$(grep -c . "$W/install" || true)
     r=$(grep -c . "$W/removed" || true)
     if [ "$n" -eq 0 ] && [ "$r" -eq 0 ]; then
@@ -619,6 +774,9 @@ EOF
     if grep -q '^mach_kernel ' "$W/plan"; then
         echo "  Files marked mach_kernel go into the initramfs, so they take effect only with a rebuilt mach_kernel: ./build.sh, ./mkimage.sh, then tools/update-box kernel."
     fi
+    if grep -q '^initramfs ' "$W/plan"; then
+        echo "  Files marked initramfs show at the start-up, after tools/update-box kernel $host has been run too."
+    fi
     if grep -q '^nextboot ' "$W/plan"; then
         echo "  Files marked nextboot take effect at the box's next boot."
     fi
@@ -630,16 +788,16 @@ EOF
             die "nothing changed: $why. Run tools/update-box linapple first, then this again"
         fi
     fi
-    [ -z "$check_only" ] || { echo "  -> tools/update-box overlay"; return 0; }
+    [ -z "$check_only" ] || { echo "  -> tools/update-box overlay$at"; return 0; }
 
     when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     tree=$(git -C "$PROJECT" rev-parse --short=12 'HEAD^{tree}')
-    [ -z "$(git -C "$PROJECT" status --porcelain -- overlay)" ] || tree=$tree-dirty
+    [ -z "$(git -C "$PROJECT" status --porcelain -- overlay ${pc:+pc logo})" ] || tree=$tree-dirty
     echo "$when from tree $tree: $n installed, $r deleted by tools/update-box" > "$W/stamp"
     mkdir -p "$W/files"
     while read -r p; do
         src=$(echo "$OVERLAY_EXTRAS" | awk -v p="$p" '$2 == p { print $1 }')
-        if [ -n "$src" ]; then f=$PROJECT/$src; else f=$PROJECT/overlay$p; fi
+        if [ -n "$src" ]; then f=$PROJECT/$src; else f=$OVDIR$p; fi
         mkdir -p "$W/files$(dirname "$p")"
         cp -p "$f" "$W/files$p"
     done < "$W/install"
@@ -666,7 +824,7 @@ EOF
     fi
     if grep -q '^kiosk ' "$W/plan"; then wait_running; fi
     run_later "$out"
-    echo "Updated $n overlay files on $host ($r deleted). Undo with: tools/update-box overlay --rollback"
+    echo "Updated $n overlay files on $host ($r deleted). Undo with: tools/update-box overlay --rollback$at"
 }
 
 # Total Replay's disk. The games write their high scores and levels into it,
@@ -874,10 +1032,82 @@ reboot_box() {
     return 1
 }
 
+# The 64-bit PC's (tools/update-box-pc runs there): GRUB starts copies of
+# Debian's kernel and initramfs kept on the EFI partition, so a new kernel, or
+# an initramfs made again, takes effect once it is copied there.
+pc_tool() { box "sudo sh -s $*" < "$TOOLS/update-box-pc"; }
+# pc_state: update-box-pc state in ps_installed, ps_live, ps_prev ("KVER ID")
+# and ps_cfg.
+pc_state() {
+    st=$(pc_tool state) || return 1
+    [ "$(echo "$st" | tail -n1)" = end ] || return 1
+    ps_installed=$(echo "$st" | sed -n 's/^installed //p')
+    ps_live=$(echo "$st" | sed -n 's/^live //p')
+    ps_prev=$(echo "$st" | sed -n 's/^prev //p')
+    ps_cfg=$(echo "$st" | sed -n 's/^cfg //p')
+}
+# kernel_pc_due: after packages: whether the PC has a kernel or initramfs that
+# it doesn't start with yet.
+kernel_due=
+kernel_pc_due() {
+    pc_state || { echo "NOTE: couldn't read what $host starts: see tools/update-box kernel --check $host"; return 0; }
+    [ "${ps_installed#* }" != "${ps_live#* }" ] || return 0
+    kernel_due=1
+    echo "NOTE: $host doesn't start with its newest kernel and initramfs (${ps_installed% *}) yet: tools/update-box kernel $host (reboots it)"
+}
+pc_reboot() {
+    # The PC's own boot order may name its own disk first.
+    pc_tool bootnext || echo "update-box: the PC may start its own system after the reboot instead of the stick: choose the stick in its boot menu" >&2
+    reboot_box || die "$host didn't come back within ${UPDATE_BOX_REBOOT_WAIT:-300} s. If the PC started its own system, choose the stick in its boot menu. If the stick doesn't start, put it in this computer and run tools/boot-recover, which puts back what it started before (Total Replay's saves are kept)"
+}
+kernel_pc() {
+    pc_state || die "couldn't read the state of $host's EFI partition; nothing was changed"
+    if [ -n "$rollback_overlay" ]; then
+        [ "$ps_prev" != "none -" ] || die "nothing to roll back to on $host"
+        pc_tool rollback || die "the rollback didn't finish, and $host was not rebooted: run this again"
+        echo "Rebooting $host..."
+        pc_reboot
+        pc_record "$(box uname -r)" "rolled back"
+        wait_running 180 "the rollback worked and $host rebooted"
+        echo "$host is back, on kernel $(box uname -r)"
+        return 0
+    fi
+    box 'rm -rf /tmp/update-box-pc && mkdir /tmp/update-box-pc && cat > /tmp/update-box-pc/grub.cfg' < "$PROJECT/pc/grub.cfg"
+    want=$(pc_tool template /tmp/update-box-pc/grub.cfg | sed -n 's/^cfg //p')
+    [ ${#want} = 64 ] || die "couldn't work out $host's boot flags; nothing was changed"
+    kver=${ps_installed% *}
+    [ "$kver" != none ] || die "$host has no whole kernel in /boot; nothing was changed"
+    echo "PC starts: kernel ${ps_live% *} (${ps_live#* }), runs $(box uname -r)"
+    echo "PC has:    kernel $kver (${ps_installed#* })"
+    [ "$ps_cfg" = "$want" ] || echo "boot flags: the repo's (pc/grub.cfg) differ"
+    if [ "${ps_installed#* }" = "${ps_live#* }" ] && [ "$ps_cfg" = "$want" ]; then
+        echo "kernel: up to date"
+        return 0
+    fi
+    [ -z "$check_only" ] || { echo "  -> tools/update-box kernel $host (reboots the PC)"; return 0; }
+    pc_tool install /tmp/update-box-pc/grub.cfg || die "installing failed; $host starts what it did before (not rebooted)"
+    echo "Rebooting $host..."
+    pc_reboot
+    now=$(box uname -r)
+    [ "$now" = "$kver" ] || die "$host came back on kernel $now, not $kver: check it, or tools/update-box kernel --rollback $host"
+    pc_record "$kver" "new boot files put in place"
+    wait_running 180 "$host rebooted on kernel $kver"
+    pc_tool tidy || echo "update-box: an old kernel package couldn't be purged; it only takes up room" >&2
+    echo "$host is back on kernel $kver. Undo with: tools/update-box kernel --rollback $host"
+}
+# pc_record KVER NOTE: the release file's kernel lines.
+pc_record() {
+    upload_kernel_tool
+    d=$(box "dpkg-query -W -f '\${Version}' linux-image-$1") &&
+        box "sudo $K release-set $1 $d '$(date -u +%Y-%m-%dT%H:%M:%SZ): $2 by tools/update-box'" ||
+        echo "update-box: couldn't write the kernel's lines in /etc/applereplay-release" >&2
+}
+
 kernel() {
     box true || die "can't reach $host"
     box test -f /etc/applereplay-release || die "$host has no /etc/applereplay-release: rewrite its stick first"
     debian_only
+    if [ -n "$pc" ]; then kernel_pc; return; fi
     if [ -n "$rollback_overlay" ]; then
         upload_kernel_tool
         box "sudo $K has-prev" ||

@@ -1,0 +1,81 @@
+
+# --- The PC version's moving picture. pc/build.sh adds this to the end of the
+# shared theme (../overlay/usr/share/plymouth/themes/applereplay) and puts
+# logo/make-logo.py --pc's pieces beside it. Somebody is playing: the critters
+# march where the joystick leans, and hop when a button is pressed.
+# Places are in the drawing's own dots, 4 pixels each (CURSOR, CRITTERS and
+# STICK in logo/make-logo.py). Plymouth calls play() 50 times a second.
+
+BEAT = 14;  # calls to a step
+HOP = 20;   # calls a hop lasts
+# One letter a beat: the stick Left, Right or in the Middle, a Button pressed.
+# As many L as R, so that everybody ends where they began.
+MOVES = "MMLLMRRMBMMRRMLLMBMBMM";
+
+fun piece(file, x, y, z) {
+    sprite = Sprite(Image(file + ".png"));
+    sprite.SetPosition(logo.x + x * 4, logo.y + y * 4, z);
+    return sprite;
+}
+
+cursor = piece("cursor", 111, 6, 1);
+stick.sprite = piece("stick-middle", 128, 47, 1);
+stick.L = Image("stick-left.png");
+stick.M = Image("stick-middle.png");
+stick.R = Image("stick-right.png");
+pressed = piece("pressed", 119, 58, 2);
+pressed.SetOpacity(0);
+
+name[0] = "violet";
+name[1] = "green";
+name[2] = "blue";
+for (i = 0; i < 3; i++) {
+    walk[i][0] = Image("critter-" + name[i] + "-0.png");
+    walk[i][1] = Image("critter-" + name[i] + "-1.png");
+    critter[i] = Sprite(walk[i][0]);
+}
+state.tick = 0;
+state.beat = -1;
+state.drift = 0;
+state.hop = 1000;  # calls since a button was pressed
+
+fun step() {
+    move = MOVES.CharAt(state.beat % 22);
+    if (move == "L") {
+        stick.sprite.SetImage(stick.L);
+        state.drift -= 1;
+    } else if (move == "R") {
+        stick.sprite.SetImage(stick.R);
+        state.drift += 1;
+    } else {
+        stick.sprite.SetImage(stick.M);
+    }
+    if (move == "B") {
+        state.hop = 0;
+        pressed.SetOpacity(1);
+    } else {
+        pressed.SetOpacity(0);
+    }
+    cursor.SetOpacity(1 - Math.Int(state.beat / 2) % 2);
+    for (i = 0; i < 3; i++)
+        critter[i].SetImage(walk[i][(state.beat + i) % 2]);
+}
+
+fun play() {
+    if (state.tick % BEAT == 0) {
+        state.beat++;
+        step();
+    }
+    state.tick++;
+    state.hop++;
+    for (i = 0; i < 3; i++) {
+        # Up and down by turns as they walk; a hop runs along the row.
+        up = 2 - (state.beat + i) % 2 * 2;
+        t = state.hop - i * 5;
+        if (t > 0 && t < HOP)
+            up += Math.Int(4 * t * (HOP - t) / 100);
+        critter[i].SetPosition(logo.x + (52 + i * 22 + state.drift * 2) * 4, logo.y + (53 - up) * 4, 1);
+    }
+}
+play();
+Plymouth.SetRefreshFunction(play);

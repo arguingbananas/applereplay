@@ -1,0 +1,96 @@
+# applereplay on a 64-bit PC
+
+The same thing as the Apple TV version, for an ordinary 64-bit PC with UEFI
+firmware: a USB stick that boots straight to Total Replay. The first machine
+it is meant for is a small Intel desktop (Skylake, Intel HD 530 graphics)
+under a TV.
+
+**State: it works on the first real PC it was tried on**, a ThinkCentre M900
+Tiny on a 1080p TV over HDMI (2026-12-26): picture, sound, a wired Xbox
+controller and the moving boot picture were all fine, at 60 frames a second with
+the processor 96% idle. From power-on to Total Replay took about 53 seconds, 22
+of them the PC's own firmware, from a slow stick. A wireless Xbox controller,
+its menu buttons and switching off with the power button worked too.
+With Secure Boot switched on it starts just the same (2026-12-27), here with the
+boot files `tools/update-box kernel` had put in place; the kernel reports
+"Secure boot enabled". Not tried on a real PC yet: Wi-Fi.
+
+## How it differs from the Apple TV version
+
+| | Apple TV | PC |
+|---|---|---|
+| System | Debian 12, 32-bit | Debian 13, 64-bit |
+| Boot loader | Apple's boot.efi | Debian's signed shim and GRUB, so Secure Boot can stay on |
+| Picture | the firmware's frame buffer | the kernel's graphics driver, at the TV's own mode |
+| Sound | the one HDMI output | the output whose TV says it takes sound (`sound-output`) |
+| Boot picture | the logo, still | its own, moving: `pc/splash-animation.script` |
+| Remote | the Apple Remote | none: keyboard or game controller, which works the menu too |
+| Name on the network | applereplay.local | applereplay-pc.local |
+| Switching off | pull the plug when it says so | the power button |
+
+linapple (pin and patches), Total Replay, the session, Wi-Fi,
+wireless controllers, their menu buttons, the firewall and SSH are the same files:
+`pc/shared-overlay` lists what is taken from `../overlay`, and `pc/overlay` has
+the rest. The PC's own disk is never mounted or written.
+
+## Build it
+
+It needs what the main README's build needs, except the Apple files in
+`assets/atv-boot` and `env/build-cctools.sh`; of `assets/`, only
+`total-replay.hdv`.
+
+```sh
+pc/build.sh && pc/mkimage.sh      # out/pc/applereplay-pc.img
+env/get-qemu.sh && pc/qemu.sh     # try it in QEMU
+tests/run pc update-box-pc        # TEST_QEMU=1 boots it, Secure Boot off and on, and updates it
+```
+
+Write it to a stick of 8 GB or more as the main README describes, with
+`out/pc/applereplay-pc.img`, and choose the stick in the PC's boot menu: its
+UEFI entry, if it is listed twice. On the ThinkCentre that menu is F12 (or
+Enter) at power-on, and nothing had to change in the firmware setup, although
+the PC's own system starts in legacy mode. If there is no UEFI entry, look in
+the setup for a "Legacy" or "BIOS" setting and switch it to UEFI, or to the one
+that allows both.
+
+## Security fixes
+
+`env/vuln-check --pc` lists what Debian has fixed since you built the image. On
+GitHub the same check runs every Monday on the package list of the last recorded
+build, `docs/image-packages-pc.status`, and keeps an issue open while there is
+something to fix. After building an image you will use, record it with
+`env/vuln-check --pc --record` and commit the file.
+
+## Updates
+
+`tools/update-box`, from the main folder, brings a running PC up to date over
+SSH and keeps the saves. Name the PC in each command:
+
+```sh
+tools/update-box packages --check applereplay-pc.local   # shows, changes nothing
+tools/update-box packages applereplay-pc.local           # Debian's, the kernel too
+tools/update-box kernel applereplay-pc.local             # start it with the new kernel (reboots)
+```
+
+- `packages` needs no build. A new kernel is only installed by it: the PC goes on
+  with the old one until `kernel`, which `packages` then asks for. There is no
+  undo for `packages`, as on the Apple TV.
+- `kernel` copies the PC's newest kernel and initramfs to the stick's first
+  partition under names of their own, with `pc/grub.cfg`'s boot flags, and only
+  then switches to them, in one step, so a power cut leaves the old or the new
+  set, whole. `kernel --rollback` goes back. If the stick doesn't start any more,
+  put it in the computer you build on: `tools/boot-recover /dev/sdX` does the same.
+- The PC is asked to start from the stick again after that reboot. If it starts
+  its own system instead, choose the stick in its boot menu.
+- `overlay` (this folder's files and the shared ones), `linapple` (the one
+  `pc/build.sh` made), `totalreplay`, `wifi` and `pad` work as on the Apple TV,
+  with their `--check` and `--rollback`. A changed boot picture shows after
+  `kernel` has been run too.
+- The signed boot loader (shim and GRUB) is only on the stick's first partition,
+  not an installed package: its fixes come with a new stick, and
+  `env/vuln-check` doesn't count them.
+
+## Not there yet
+
+- A second person's PC: other graphics (AMD) and Wi-Fi chips have their
+  firmware in the image, but nothing has been tried.

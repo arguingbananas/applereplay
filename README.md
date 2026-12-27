@@ -143,7 +143,8 @@ saves (high scores, levels, cheat mode) carried over (`--check` and
 `--rollback` too). `kernel` puts a rebuilt `mach_kernel` and its boot flags on
 the box and reboots it (`kernel --rollback` undoes it); if a box doesn't come
 back, put its stick in your PC and run `tools/boot-recover /dev/sdX`, which
-restores the previous ones and leaves the saves alone.
+restores the previous ones and leaves the saves alone. (On the 64-bit PC,
+`packages` and `kernel` differ a little: see [pc/README.md](pc/README.md).)
 
 `build.sh` makes an SSH key for you in `out/ssh/` and the box's host keys in
 `out/hostkeys/`; both survive rebuilds. Keep `out/` private, and don't pass
@@ -180,8 +181,9 @@ image's fallback) instead, in `out/devbuild/sdl1`.
 tests/run                # everything that needs no Apple TV (see below for how long)
 tests/run static         # one test by name (the files in tests/): static, image,
                          # stretch, screen-factor, keys, devroot, linapple-upstream,
-                         # totalreplay, update-box, wifi, box, perf; buildroot,
-                         # buildroot-splash, buildroot-vuln (see buildroot/)
+                         # totalreplay, update-box, wifi, pad-pair, box, perf;
+                         # buildroot, buildroot-splash, buildroot-vuln (see
+                         # buildroot/); pc, update-box-pc (see pc/)
 TEST_BOX=1 tests/run     # also checks a running box: services, display and sound setup, 60 fps
 ```
 
@@ -343,6 +345,28 @@ another way: a small system compiled from source with
 reaches Total Replay's menu about 23 seconds sooner, and it is updated as a
 whole, with the previous system kept to go back to. The Debian image described
 on this page is still the one to use; this one is for trying, on a spare stick.
+
+## The 64-bit PC version (experimental)
+
+[`pc/`](pc/README.md) builds a USB stick that starts the same games box on an
+ordinary 64-bit PC with UEFI firmware. So far it has run on one real PC.
+
+## Which version has what
+
+As of 2026-12-27. "Built" means it is in the image but hasn't been tried on the
+real thing.
+
+| | Apple TV (Debian, the released one) | Apple TV (Buildroot) | 64-bit PC |
+|---|---|---|---|
+| Wired game controller | yes | yes | yes |
+| Wireless game controller | yes, not in a release yet | built | yes |
+| Controller buttons for Total Replay's menu | yes, not in a release yet | built | yes |
+| Apple Remote | yes | yes | no receiver |
+| Wi-Fi | yes | yes | built |
+| Moving boot picture | no | no | yes |
+| Switching off | pull the plug when it says so | the same | the power button |
+| Updates that keep the saves (`tools/update-box`) | yes | yes | yes |
+| Weekly check for vulnerabilities | yes | yes | yes |
 
 ## Working on this with Claude Code
 

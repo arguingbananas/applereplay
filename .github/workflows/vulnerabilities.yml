@@ -1,9 +1,10 @@
 # Weekly: has Debian fixed a vulnerability in a package the image contains?
 # The image itself can't be built here (it needs files that aren't in the
 # repository), so this checks the package list recorded from the last build,
-# docs/image-packages.status, the same way env/vuln-check checks a local build.
-# When there is something to fix it opens an issue, or updates the open one,
-# and the run fails; when there is nothing left it closes the issue.
+# docs/image-packages.status, the same way env/vuln-check checks a local build,
+# and the 64-bit PC image's, docs/image-packages-pc.status (pc/), beside it.
+# When there is something to fix it opens an issue for that image, or updates
+# the open one, and the run fails; when there is nothing left it closes it.
 name: Vulnerability check
 
 on:
@@ -14,6 +15,7 @@ on:
     branches: [main]
     paths:
       - docs/image-packages.status
+      - docs/image-packages-pc.status
       - .github/vuln-report.sh
       - .github/workflows/vulnerabilities.yml
 
@@ -29,8 +31,20 @@ jobs:
   debian-packages:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: Apple TV
+            option: ''
+            title: Debian has security fixes the recorded image lacks
+          - image: 64-bit PC
+            option: --pc
+            title: Debian has security fixes the recorded 64-bit PC image lacks
+    name: Debian packages (${{ matrix.image }})
     env:
-      TITLE: Debian has security fixes the recorded image lacks
+      TITLE: ${{ matrix.title }}
+      OPTION: ${{ matrix.option }}
       GH_TOKEN: ${{ github.token }}
       DEBIAN_FRONTEND: noninteractive
     steps:
@@ -49,7 +63,7 @@ jobs:
         id: check
         run: |
           status=0
-          .github/vuln-report.sh > report.md || status=$?
+          .github/vuln-report.sh ${OPTION:+"$OPTION"} > report.md || status=$?
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           echo "status=$status" >> "$GITHUB_OUTPUT"
           # 2 means the check didn't run; don't touch the issue on that.

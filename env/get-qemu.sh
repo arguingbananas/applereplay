@@ -12,7 +12,7 @@ mkdir -p "$REPO/out/qemu"
     rm -rf /work/out/qemu/debs
     mkdir -p /work/out/qemu/debs/partial
     apt-get $A -y --no-install-recommends --download-only -o Dir::Cache::archives=/work/out/qemu/debs \
-        install qemu-system-x86 seabios >/dev/null
+        install qemu-system-x86 seabios ovmf >/dev/null
     rm -rf /work/out/qemu/root.new
     mkdir /work/out/qemu/root.new
     for d in /work/out/qemu/debs/*.deb; do dpkg-deb --fsys-tarfile "$d" | tar -x --no-same-owner -C /work/out/qemu/root.new; done

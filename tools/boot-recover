@@ -19,6 +19,10 @@ die() { echo "boot-recover: $*" >&2; exit 1; }
 [ -b "$dev" ] || die "usage: tools/boot-recover /dev/sdX (the stick from the box)"
 # The partition labelled boot on it (sdX1, but loopNp1 or nvmeNn1p1 elsewhere).
 part=$(lsblk -lnpo NAME,PARTLABEL "$dev" | awk '$2 == "boot" { print $1; exit }')
+# A 64-bit PC's stick (pc/): its EFI partition, whose previous kernel and boot
+# flags are there under names of their own (tools/update-box-pc).
+pc=
+[ -n "$part" ] || { part=$(lsblk -lnpo NAME,PARTLABEL "$dev" | awk '$2 == "applereplay-pc-boot" { print $1; exit }'); pc=1; }
 [ -n "$part" ] || die "$dev has no partition labelled boot: not an applereplay stick"
 mnt=$(lsblk -no MOUNTPOINT "$part")
 if [ -z "$mnt" ]; then
@@ -28,6 +32,13 @@ if [ -z "$mnt" ]; then
     mnt=$(lsblk -no MOUNTPOINT "$part")
 fi
 [ -n "$mnt" ] || die "couldn't mount $part"
+if [ -n "$pc" ]; then
+    BOOT=$mnt MOUNT=0 "$TOOLS/update-box-pc" rollback ||
+        die "the stick still starts what it did (see above)"
+    echo "boot-recover: the previous kernel and boot flags are back on $part"
+    echo "boot-recover: now: udisksctl power-off -b $dev, unplug it, and start the PC from it"
+    exit 0
+fi
 BOOT=$mnt MOUNT=0 "$TOOLS/update-box-kernel" has-prev ||
     die "no mach_kernel.prev and com.apple.Boot.plist.prev on the stick: nothing to recover to (rewrite the stick)"
 BOOT=$mnt MOUNT=0 "$TOOLS/update-box-kernel" rollback ||

@@ -12,26 +12,34 @@
 #   env/vuln-check --status FILE [--all]
 #                            check another package list (a dpkg status file),
 #                            such as a running box's (tools/update-box)
+#   env/vuln-check --pc [--all|--record]
+#                            the 64-bit PC image's (pc/, Debian 13); recorded
+#                            as docs/image-packages-pc.status; with --status
+#                            FILE after it, a running PC's
 # Exits 1 when there is something to fix.
 set -eu
 
 ENV=$(cd "$(dirname "$0")" && pwd)
 OUT=$(dirname "$ENV")/out
-status=
+status='' image=$OUT/rootfs.tar suite=bookworm record=docs/image-packages.status
+if [ "${1:-}" = --pc ]; then
+    image=$OUT/pc/rootfs.tar suite=trixie record=docs/image-packages-pc.status
+    shift
+fi
 if [ "${1:-}" = --status ]; then
     status=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
     [ -s "$status" ] || { echo "env/vuln-check: no package list $2" >&2; exit 1; }
     shift 2
 fi
-[ -n "$status" ] || [ -f "$OUT/rootfs.tar" ] || { echo "env/vuln-check: no out/rootfs.tar, run ./build.sh first" >&2; exit 1; }
+[ -n "$status" ] || [ -f "$image" ] || { echo "env/vuln-check: no $image, build it first (./build.sh, or pc/build.sh)" >&2; exit 1; }
 only=--only-fixed
 [ "${1:-}" = --all ] && only=
 
 if [ "${1:-}" = --record ]; then
     # Only what debsecan reads: the full status file is eight times the size.
-    tar -x -f "$OUT/rootfs.tar" -O ./var/lib/dpkg/status |
-        awk '/^(Package|Status|Architecture|Source|Version):/ || /^$/' > "$ENV/../docs/image-packages.status"
-    echo "env/vuln-check: recorded $(grep -c '^Package:' "$ENV/../docs/image-packages.status") packages in docs/image-packages.status"
+    tar -x -f "$image" -O ./var/lib/dpkg/status |
+        awk '/^(Package|Status|Architecture|Source|Version):/ || /^$/' > "$ENV/../$record"
+    echo "env/vuln-check: recorded $(grep -c '^Package:' "$ENV/../$record") packages in $record"
     exit 0
 fi
 
@@ -39,7 +47,7 @@ mkdir -p "$OUT/test"
 if [ -n "$status" ]; then
     cp "$status" "$OUT/test/dpkg-status"
 else
-    tar -x -f "$OUT/rootfs.tar" -O ./var/lib/dpkg/status > "$OUT/test/dpkg-status"
+    tar -x -f "$image" -O ./var/lib/dpkg/status > "$OUT/test/dpkg-status"
 fi
 # debsecan's package can't be configured inside env (it wants its own user),
 # and only its script is needed: unpack it in env's /tmp, which is gone afterwards.
@@ -47,7 +55,7 @@ fi
     cd /tmp
     apt-get -q -o APT::Sandbox::User=root download debsecan >/dev/null
     dpkg -x debsecan_*.deb .
-    python3 usr/bin/debsecan --suite bookworm --format summary $only \
+    python3 usr/bin/debsecan --suite $suite --format summary $only \
         --status /work/out/test/dpkg-status
 " > "$OUT/test/vulns.txt"
 rm -f "$OUT/test/dpkg-status"
@@ -57,7 +65,7 @@ cat "$OUT/test/vulns.txt"
 if [ "$n" -eq 0 ]; then
     echo "env/vuln-check: nothing to fix"
 elif [ -z "$only" ]; then
-    echo "env/vuln-check: $n known, most with no fix in Debian 12 yet (many are minor); without --all, only the fixable ones"
+    echo "env/vuln-check: $n known, most with no fix in Debian yet (many are minor); without --all, only the fixable ones"
     exit 1
 else
     echo "env/vuln-check: $n to fix: rebuild the image, or upgrade those packages on the box (tools/update-box packages; the kernel, listed as linux-libc-dev, with tools/update-box kernel)"

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Put together the files the PC image adds to Debian: overlay/'s that
+# pc/shared-overlay lists, pc/overlay's, and the PC's boot picture.
+#   pc/stage-overlay DIR    (DIR, inside the repository, is replaced)
+# For pc/build.sh and tools/update-box overlay, so a running PC is compared
+# with exactly what an image would get.
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(dirname "$HERE")
+die() { echo "pc/stage-overlay: $*" >&2; exit 1; }
+[ $# = 1 ] || die "usage: pc/stage-overlay DIR"
+mkdir -p "$1"
+DIR=$(cd "$1" && pwd)
+case $DIR in "$REPO"/out/?*) ;; *) die "$DIR isn't inside $REPO/out" ;; esac
+rm -rf "${DIR:?}"
+mkdir -p "$DIR"
+grep -vE '^[[:space:]]*(#|$)' "$HERE/shared-overlay" | while read -r f; do
+    [ -e "$REPO/overlay/$f" ] || die "pc/shared-overlay names $f, which overlay/ doesn't have"
+    mkdir -p "$DIR/$(dirname "$f")"
+    cp -r "$REPO/overlay/$f" "$DIR/$f"
+done
+cp -r "$HERE/overlay/." "$DIR/"
+theme=usr/share/plymouth/themes/applereplay
+"$REPO/env/run" python3 /work/logo/make-logo.py --pc "/work/${DIR#"$REPO"/}/$theme"
+cat "$HERE/splash-animation.script" >> "$DIR/$theme/applereplay.script"
+find "$DIR" -type f -exec chmod go-w {} +

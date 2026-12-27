@@ -1,0 +1,5 @@
+# <file system>              <mount point>  <type>  <options>                    <dump> <pass>
+LABEL=applereplay-pc         /              ext4    rw,noatime,errors=remount-ro  0      1
+# The stick's EFI partition (boot loader, kernel; wifi.txt goes here too).
+# Mounted by hand when needed, at the path the Apple TV uses.
+PARTLABEL=applereplay-pc-boot  /boot/atv    vfat    noauto,nofail,umask=022       0      0

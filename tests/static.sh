@@ -124,6 +124,12 @@ check "the vulnerability report says nothing to fix for none, and lists packages
     grep -q '^| .linux-libc-dev. | 13: CVE-2026-1000, .*CVE-2026-1009, and 3 more |' '$SCRATCH/report.md'"
 # The recorded list's kernel and kernel headers: the report must point out
 # when they differ (a held-back kernel), and stay quiet when they match.
+check "the 64-bit PC's list is Debian 13's, and its report names its own way to a fix" sh -c "
+    l='$PROJECT/docs/image-packages-pc.status'; n=\$(grep -c '^Package: ' \"\$l\") && [ \"\$n\" -gt 300 ] &&
+    [ \"\$(grep -c '^Version: ' \"\$l\")\" -eq \"\$n\" ] && grep -q '^Package: linux-image-6\.[0-9.]*+deb13-amd64\$' \"\$l\" &&
+    sh '$PROJECT/.github/vuln-report.sh' --pc '$SCRATCH/none.txt' | grep -q \"^Nothing to fix.* \$n packages\" &&
+    ! sh '$PROJECT/.github/vuln-report.sh' --pc '$SCRATCH/some.txt' > '$SCRATCH/report.md' &&
+    grep -q 'pc/build.sh' '$SCRATCH/report.md' && ! grep -q 'update-box' '$SCRATCH/report.md'"
 image_kernel=$(awk '/^Package: linux-image-[0-9]/ { f = 1 } f && /^Version:/ { print $2; exit }' "$PROJECT/docs/image-packages.status")
 headers=$(awk '/^Package: linux-libc-dev$/ { f = 1 } f && /^Version:/ { print $2; exit }' "$PROJECT/docs/image-packages.status")
 check "the vulnerability report notes a kernel held back from its headers ($image_kernel vs $headers)" sh -c "
