@@ -14,8 +14,14 @@ of them the PC's own firmware, from a slow stick. A wireless Xbox controller,
 its menu buttons and switching off with the power button worked too.
 With Secure Boot switched on it starts just the same (2026-12-27), here with the
 boot files `tools/update-box kernel` had put in place; the kernel reports
-"Secure boot enabled". Not tried on a real PC yet: Wi-Fi, and an older PC with a
-BIOS (in QEMU, with a Core 2's instructions, it works, updates included).
+"Secure boot enabled".
+
+An older PC with a BIOS works too: a ThinkPad T61 laptop (2007: Core 2 Duo, Intel
+GM965 graphics, 4 GB), on its own 1280x800 screen and speakers (2026-12-27).
+Picture, sound and Karateka were fine, at 60 frames a second with the processor
+89% idle. The stick was a poor one, so the start was slow, and so were the first
+keys in the menu. Not tried on a real PC yet: Wi-Fi, and updating one with a BIOS
+(in QEMU it works).
 
 ## How it differs from the Apple TV version
 
