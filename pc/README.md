@@ -22,7 +22,9 @@ Picture, sound and Karateka were fine, at 60 frames a second with the processor
 89% idle. The stick was a poor one, so the start was slow, and so were the first
 keys in the menu. Wi-Fi works there (an Intel 7260 card, set with
 `tools/update-box wifi`): with the Ethernet cable pulled during a game it carried
-on over Wi-Fi without a hitch. Not tried on a real PC yet: updating one with a
+on over Wi-Fi without a hitch. A wireless Xbox One S controller did not pair with
+its built-in Bluetooth 2.0, which is too old for it; a USB adapter with Bluetooth
+2.1 pairs with the same controller on other machines. Not tried on a real PC yet: updating one with a
 BIOS (in QEMU it works).
 
 ## How it differs from the Apple TV version
