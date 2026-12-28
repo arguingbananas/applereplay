@@ -1,0 +1,42 @@
+#!/bin/sh
+# Shut a laptop down cleanly before its battery is empty: a power cut in the
+# middle of a write is what can damage the stick. Run every minute by
+# applereplay-battery.timer, on a PC with a battery only.
+#
+# It shuts down when no charger is connected, a battery is discharging and the
+# fullest one is at 5% or less, twice in a row 10 seconds apart (a battery can
+# report nonsense for a moment as the charger is pulled). A controller's or a
+# mouse's battery (scope Device) is not the PC's.
+set -eu
+SUPPLY=${BATTERY_SUPPLY:-/sys/class/power_supply}
+LOW=${BATTERY_LOW:-5}
+WAIT=${BATTERY_WAIT:-10}
+OFF=${BATTERY_OFF:-systemctl poweroff}
+
+value() { cat "$1" 2>/dev/null || true; }
+
+# low: true when the PC runs on a battery that is nearly empty. Anything it
+# can't read counts as not low.
+low() {
+    fullest='' discharging=''
+    for s in "$SUPPLY"/*; do
+        [ "$(value "$s/scope")" != Device ] || continue
+        case $(value "$s/type") in
+        Mains | USB*) [ "$(value "$s/online")" != 1 ] || return 1 ;;
+        Battery)
+            [ "$(value "$s/present")" != 0 ] || continue
+            capacity=$(value "$s/capacity")
+            case $capacity in '' | *[!0-9]*) return 1 ;; esac
+            [ -n "$fullest" ] && [ "$fullest" -ge "$capacity" ] || fullest=$capacity
+            [ "$(value "$s/status")" != Discharging ] || discharging=yes
+            ;;
+        esac
+    done
+    [ -n "$fullest" ] && [ -n "$discharging" ] && [ "$fullest" -le "$LOW" ]
+}
+
+low || exit 0
+sleep "$WAIT"
+low || exit 0
+echo "battery at $fullest%, no charger: shutting down"
+$OFF

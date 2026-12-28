@@ -1,0 +1,14 @@
+[Unit]
+Description=Shut down cleanly when a laptop's battery is nearly empty
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/applereplay-battery
+# One start a minute would fill the journal; the script says when it acts.
+LogLevelMax=notice
+SyslogLevel=notice
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes

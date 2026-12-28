@@ -1,0 +1,12 @@
+[Unit]
+Description=Look at the battery every minute
+# A PC without a battery has nothing to look at.
+ConditionPathExistsGlob=/sys/class/power_supply/BAT*
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
