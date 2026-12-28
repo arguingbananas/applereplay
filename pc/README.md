@@ -1,7 +1,8 @@
 # applereplay on a 64-bit PC
 
-The same thing as the Apple TV version, for an ordinary 64-bit PC with UEFI
-firmware: a USB stick that boots straight to Total Replay. The first machine
+The same thing as the Apple TV version, for an ordinary 64-bit PC: a USB stick
+that boots straight to Total Replay, on UEFI firmware and on the BIOS that older
+PCs have (since about 2006 their processors are 64-bit). The first machine
 it is meant for is a small Intel desktop (Skylake, Intel HD 530 graphics)
 under a TV.
 
@@ -13,14 +14,25 @@ of them the PC's own firmware, from a slow stick. A wireless Xbox controller,
 its menu buttons and switching off with the power button worked too.
 With Secure Boot switched on it starts just the same (2026-12-27), here with the
 boot files `tools/update-box kernel` had put in place; the kernel reports
-"Secure boot enabled". Not tried on a real PC yet: Wi-Fi.
+"Secure boot enabled".
+
+An older PC with a BIOS works too: a ThinkPad T61 laptop (2007: Core 2 Duo, Intel
+GM965 graphics, 4 GB), on its own 1280x800 screen and speakers (2026-12-27).
+Picture, sound and Karateka were fine, at 60 frames a second with the processor
+89% idle. The stick was a poor one, so the start was slow, and so were the first
+keys in the menu. Wi-Fi works there (an Intel 7260 card, set with
+`tools/update-box wifi`): with the Ethernet cable pulled during a game it carried
+on over Wi-Fi without a hitch. A wireless Xbox One S controller did not pair with
+its built-in Bluetooth 2.0, which is too old for it; a USB adapter with Bluetooth
+2.1 pairs with the same controller on other machines. Not tried on a real PC yet: updating one with a
+BIOS (in QEMU it works).
 
 ## How it differs from the Apple TV version
 
 | | Apple TV | PC |
 |---|---|---|
 | System | Debian 12, 32-bit | Debian 13, 64-bit |
-| Boot loader | Apple's boot.efi | Debian's signed shim and GRUB, so Secure Boot can stay on |
+| Boot loader | Apple's boot.efi | Debian's signed shim and GRUB, so Secure Boot can stay on; GRUB alone on a BIOS |
 | Picture | the firmware's frame buffer | the kernel's graphics driver, at the TV's own mode |
 | Sound | the one HDMI output | the output whose TV says it takes sound (`sound-output`) |
 | Boot picture | the logo, still | its own, moving: `pc/splash-animation.script` |
@@ -42,16 +54,18 @@ It needs what the main README's build needs, except the Apple files in
 ```sh
 pc/build.sh && pc/mkimage.sh      # out/pc/applereplay-pc.img
 env/get-qemu.sh && pc/qemu.sh     # try it in QEMU
-tests/run pc update-box-pc        # TEST_QEMU=1 boots it, Secure Boot off and on, and updates it
+tests/run pc update-box-pc        # TEST_QEMU=1 boots it, Secure Boot off and on and on a BIOS, and updates it
 ```
 
-Write it to a stick of 8 GB or more as the main README describes, with
-`out/pc/applereplay-pc.img`, and choose the stick in the PC's boot menu: its
+Write it to a stick of 8 GB or more with the commands `pc/mkimage.sh` prints (as
+the main README describes, plus `pc/bios-boot`, which some older PCs need), and
+choose the stick in the PC's boot menu: its
 UEFI entry, if it is listed twice. On the ThinkCentre that menu is F12 (or
 Enter) at power-on, and nothing had to change in the firmware setup, although
-the PC's own system starts in legacy mode. If there is no UEFI entry, look in
-the setup for a "Legacy" or "BIOS" setting and switch it to UEFI, or to the one
-that allows both.
+the PC's own system starts in legacy mode. On a PC that has no UEFI, or only
+lists the stick the older way, take that entry: it starts from there too. The
+screen can stay black for a while there, as the BIOS reads about 95 MB from the
+stick, slowly on some.
 
 ## Security fixes
 
@@ -86,11 +100,13 @@ tools/update-box kernel applereplay-pc.local             # start it with the new
   `pc/build.sh` made), `totalreplay`, `wifi` and `pad` work as on the Apple TV,
   with their `--check` and `--rollback`. A changed boot picture shows after
   `kernel` has been run too.
-- The signed boot loader (shim and GRUB) is only on the stick's first partition,
-  not an installed package: its fixes come with a new stick, and
+- The boot loaders (signed shim and GRUB for UEFI, GRUB for a BIOS) are only on
+  the stick, not installed packages: its fixes come with a new stick, and
   `env/vuln-check` doesn't count them.
 
 ## Not there yet
 
+- Laptops: nothing is made for them yet (the lid, the battery, the volume and
+  brightness keys, a joystick on a keyboard without a number pad).
 - A second person's PC: other graphics (AMD) and Wi-Fi chips have their
   firmware in the image, but nothing has been tried.

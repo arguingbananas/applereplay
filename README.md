@@ -349,7 +349,8 @@ on this page is still the one to use; this one is for trying, on a spare stick.
 ## The 64-bit PC version (experimental)
 
 [`pc/`](pc/README.md) builds a USB stick that starts the same games box on an
-ordinary 64-bit PC with UEFI firmware. So far it has run on one real PC.
+ordinary 64-bit PC, with UEFI firmware or an older one with a BIOS. So far it
+has run on two real PCs: one with UEFI, and a 2007 laptop with a BIOS.
 
 ## Which version has what
 
@@ -362,7 +363,7 @@ real thing.
 | Wireless game controller | yes, not in a release yet | built | yes |
 | Controller buttons for Total Replay's menu | yes, not in a release yet | built | yes |
 | Apple Remote | yes | yes | no receiver |
-| Wi-Fi | yes | yes | built |
+| Wi-Fi | yes | yes | yes |
 | Moving boot picture | no | no | yes |
 | Switching off | pull the plug when it says so | the same | the power button |
 | Updates that keep the saves (`tools/update-box`) | yes | yes | yes |

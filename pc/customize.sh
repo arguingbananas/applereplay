@@ -87,7 +87,27 @@ cp "$STAGE/efi/x/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed" "$STAGE/efi/
 for d in "$STAGE"/efi/debs/*.deb; do
     echo "$(dpkg-deb -f "$d" Package) $(dpkg-deb -f "$d" Version)"
 done > "$STAGE/efi/versions"
-tar -C "$STAGE/efi" -cf /var/tmp/efi.tar shimx64.efi grubx64.efi versions
+# And GRUB for a PC with the older BIOS firmware (or UEFI's imitation of it):
+# boot.img for the stick's first sector, core.img for its BIOS boot partition
+# (pc/mkimage.sh). It reads the same grub.cfg, from the first partition of the
+# disk it was started from. A picture mode is set first, for the boot picture.
+mkdir "$STAGE/bios"
+(cd "$STAGE/bios" && apt-get download grub-common grub-pc-bin libdevmapper1.02.1)
+for d in "$STAGE"/bios/*.deb; do dpkg-deb -x "$d" "$STAGE/bios/x"; done
+cat > "$STAGE/bios/early.cfg" <<'EOF'
+set gfxmode=auto
+terminal_output gfxterm
+normal
+EOF
+LD_LIBRARY_PATH="$STAGE/bios/x/usr/lib/x86_64-linux-gnu" \
+    "$STAGE/bios/x/usr/bin/grub-mkimage" -O i386-pc -d "$STAGE/bios/x/usr/lib/grub/i386-pc" \
+    -p '(,gpt1)/EFI/debian' -c "$STAGE/bios/early.cfg" -o "$STAGE/efi/core.img" \
+    biosdisk part_gpt fat normal linux boot echo test all_video gfxterm
+cp "$STAGE/bios/x/usr/lib/grub/i386-pc/boot.img" "$STAGE/efi/boot.img"
+for d in "$STAGE"/bios/grub-pc-bin*.deb; do
+    echo "$(dpkg-deb -f "$d" Package) $(dpkg-deb -f "$d" Version)"
+done >> "$STAGE/efi/versions"
+tar -C "$STAGE/efi" -cf /var/tmp/efi.tar shimx64.efi grubx64.efi boot.img core.img versions
 
 echo "== the splash in the initramfs"
 update-initramfs -u -k all

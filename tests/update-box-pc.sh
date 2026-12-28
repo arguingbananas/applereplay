@@ -123,7 +123,8 @@ bootnext() { # the firmware's next start is the entry it started from
     g=8be4df61-93ca-11d2-aa0d-00e098032b8c; rm -rf "$T/ev"; mkdir "$T/ev"
     printf '\006\000\000\000\032\001' > "$T/ev/BootCurrent-$g"
     EFIVARS=$T/ev sh "$P" bootnext && [ "$(od -An -tx1 "$T/ev/BootNext-$g" | tr -d ' ')" = 070000001a01 ] || return 1
-    rm "$T/ev/BootCurrent-$g"; ! EFIVARS=$T/ev sh "$P" bootnext 2> /dev/null
+    rm "$T/ev/BootCurrent-$g"; ! EFIVARS=$T/ev sh "$P" bootnext 2> /dev/null || return 1
+    ! EFIVARS=$T/none sh "$P" bootnext 2> "$T/log" && grep -q "older BIOS way" "$T/log"
 }
 check "an install starts the newest kernel and keeps the one before" installs
 check "a rollback starts the one before again, and leaves nothing else" rolls_back
