@@ -1,0 +1,27 @@
+[Unit]
+Description=Watch the laptop's lid (%I)
+# Started by /etc/udev/rules.d/99-applereplay-lid.rules.
+BindsTo=dev-input-%i.device
+After=dev-input-%i.device
+
+[Service]
+# As root, who may start and stop applereplay-lid-off.service.
+ExecStart=/usr/sbin/thd --triggers /etc/triggerhappy/lid.conf /dev/input/%I
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

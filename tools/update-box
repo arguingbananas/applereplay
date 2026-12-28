@@ -655,7 +655,7 @@ overlay_actions() {
     /usr/local/lib/totalreplay/remote-hold | /usr/local/lib/totalreplay/pad-select | /usr/local/sbin/applereplay-pad-pair) echo "none $1" ;;
     /usr/local/lib/totalreplay/* | /usr/local/bin/totalreplay-kiosk | /etc/X11/* | /etc/asound.conf) echo "kiosk $1" ;;
     /etc/triggerhappy/pad-keys.conf) echo "none $1" ;;   # when a controller next connects
-    /etc/triggerhappy/volume-keys.conf) echo "nextboot $1" ;;   # the PC version's, for each keyboard
+    /etc/triggerhappy/volume-keys.conf | /etc/triggerhappy/lid.conf) echo "nextboot $1" ;;   # the PC version's
     /etc/triggerhappy/*) echo "triggerhappy $1" ;;
     /etc/systemd/system/triggerhappy.service.d/*) echo "daemon-reload $1"; echo "triggerhappy $1" ;;
     /etc/udev/rules.d/*triggerhappy*) echo "udev $1"; echo "triggerhappy $1" ;;

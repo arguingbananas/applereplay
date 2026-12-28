@@ -101,6 +101,10 @@ check "a keyboard's volume keys set the volume, by a triggerhappy of its own" sh
     u="$0/etc/systemd/system/applereplay-volume-keys@.service"
     grep -q "ID_INPUT_KEY.*applereplay-volume-keys@%k.service" "$0/etc/udev/rules.d/99-applereplay-volume-keys.rules" &&
     [ -e "$0$(sed -n "s/^ExecStart=.*--triggers \([^ ]*\) .*/\1/p" "$u")" ] && grep -qx "Package: alsa-utils" "$0/var/lib/dpkg/status"' "$R"
+check "a laptop's lid: watched, and never left to logind, which would sleep" sh -c '
+    [ -x "$0/usr/local/sbin/applereplay-lid" ] && [ -e "$0/etc/triggerhappy/lid.conf" ] && [ -e "$0/etc/systemd/system/applereplay-lid-off.service" ] &&
+    grep -q "Lid Switch.*applereplay-lid@%k.service" "$0/etc/udev/rules.d/99-applereplay-lid.rules" && [ -e "$0/etc/systemd/system/applereplay-lid@.service" ] &&
+    [ "$(grep -c "^HandleLidSwitch.*=ignore$" "$0/etc/systemd/logind.conf.d/applereplay-lid.conf")" = 3 ]' "$R"
 check "the stick's EFI partition: shim, GRUB and its configuration, kernel and initramfs" "$PROJECT/env/run" sh -c '
     i=/work/out/pc/applereplay-pc.img@@1M
     for f in EFI/BOOT/BOOTX64.EFI EFI/BOOT/grubx64.efi vmlinuz initrd.img; do mtype -i $i ::/$f | head -c 4 | grep -q . || { echo "no $f"; exit 1; }; done

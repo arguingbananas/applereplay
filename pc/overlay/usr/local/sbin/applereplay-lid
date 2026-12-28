@@ -1,0 +1,35 @@
+#!/bin/sh
+# A laptop's lid was closed: shut down cleanly once it has been closed for 10
+# seconds. Sleeping instead (what systemd would do) is untried with a system
+# that runs from a USB stick. With a TV or monitor connected it carries on, for
+# playing there with the lid closed, and shuts down when that is unplugged.
+#
+# Run by applereplay-lid-off.service, which is stopped, and this with it, when
+# the lid opens (/etc/triggerhappy/lid.conf).
+set -eu
+LID=${LID_STATE:-/proc/acpi/button/lid}
+SCREENS=${LID_SCREENS:-/sys/class/drm}
+WAIT=${LID_WAIT:-10}
+OFF=${LID_OFF:-systemctl poweroff}
+
+# Only a lid that says it is open counts as open: it was closed to start this.
+open() { cat "$LID"/*/state 2>/dev/null | grep -q 'open$'; }
+# A screen other than the laptop's own.
+outside() {
+    for s in "$SCREENS"/card*-*/status; do
+        case ${s%/status} in *-eDP-* | *-LVDS-* | *-DSI-*) continue ;; esac
+        [ "$(cat "$s" 2>/dev/null)" != connected ] || return 0
+    done
+    return 1
+}
+
+sleep "$WAIT"
+if outside; then
+    echo "lid closed, but a TV or monitor is connected: carrying on"
+    while outside; do sleep "$WAIT"; done
+    sleep "$WAIT"
+    ! outside || exec "$0"
+fi
+! open || exit 0
+echo "lid closed: shutting down"
+$OFF

@@ -1,0 +1,3 @@
+# A laptop's lid is an input device: watch it (applereplay-lid@.service). A PC
+# without one has nothing running.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_SWITCH}=="1", ATTRS{name}=="Lid Switch", TAG+="systemd", ENV{SYSTEMD_WANTS}+="applereplay-lid@%k.service"
