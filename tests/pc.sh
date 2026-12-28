@@ -97,6 +97,10 @@ check "a controller's spare buttons work the menu, by a triggerhappy of its own 
     grep -qx "Package: triggerhappy" "$0/var/lib/dpkg/status" && [ -x "$0/usr/local/lib/totalreplay/pad-select" ] && [ -e "$0/etc/triggerhappy/pad-keys.conf" ] &&
     [ -e "$0/etc/systemd/system/applereplay-pad-keys@.service" ] && [ -e "$0/etc/udev/rules.d/99-applereplay-pad-keys.rules" ] &&
     ! grep -qv "^#" "$0/etc/udev/rules.d/60-triggerhappy.rules" && ! find "$0/etc/systemd/system" -name "triggerhappy.*" | grep .' "$R"
+check "a keyboard's volume keys set the volume, by a triggerhappy of its own" sh -c '
+    u="$0/etc/systemd/system/applereplay-volume-keys@.service"
+    grep -q "ID_INPUT_KEY.*applereplay-volume-keys@%k.service" "$0/etc/udev/rules.d/99-applereplay-volume-keys.rules" &&
+    [ -e "$0$(sed -n "s/^ExecStart=.*--triggers \([^ ]*\) .*/\1/p" "$u")" ] && grep -qx "Package: alsa-utils" "$0/var/lib/dpkg/status"' "$R"
 check "the stick's EFI partition: shim, GRUB and its configuration, kernel and initramfs" "$PROJECT/env/run" sh -c '
     i=/work/out/pc/applereplay-pc.img@@1M
     for f in EFI/BOOT/BOOTX64.EFI EFI/BOOT/grubx64.efi vmlinuz initrd.img; do mtype -i $i ::/$f | head -c 4 | grep -q . || { echo "no $f"; exit 1; }; done

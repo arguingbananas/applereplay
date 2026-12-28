@@ -106,7 +106,9 @@ tools/update-box kernel applereplay-pc.local             # start it with the new
 
 ## Not there yet
 
-- Laptops: nothing is made for them yet (the lid, the battery, the volume and
-  brightness keys, a joystick on a keyboard without a number pad).
+- Laptops: the volume keys work (brightness keys do by themselves on the one
+  tried), and a nearly empty battery shuts the PC down cleanly; the second is
+  untried on a laptop. Still to do: the lid, and a joystick on a keyboard
+  without a number pad.
 - A second person's PC: other graphics (AMD) and Wi-Fi chips have their
   firmware in the image, but nothing has been tried.
