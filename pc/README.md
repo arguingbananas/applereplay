@@ -45,6 +45,14 @@ wireless controllers, their menu buttons, the firewall and SSH are the same file
 `pc/shared-overlay` lists what is taken from `../overlay`, and `pc/overlay` has
 the rest. The PC's own disk is never mounted or written.
 
+## Joystick keys on a laptop
+
+With no controller plugged in, the number pad is the joystick. Many older laptops
+have one hidden in their letter keys, switched on and off with NumLock. On the
+ThinkPad T61 that is Shift+ScrLk; then 8 is up, K down, U left and O right, and
+M and the period key are the two buttons. Switch it off again to type. A laptop
+without one needs a game controller.
+
 ## Build it
 
 It needs what the main README's build needs, except the Apple files in
@@ -109,6 +117,6 @@ tools/update-box kernel applereplay-pc.local             # start it with the new
 - Laptops: the volume keys work (brightness keys do by themselves on the one
   tried); closing the lid for 10 seconds shuts it down cleanly, unless a TV or
   monitor is connected; and so does a nearly empty battery, untried on a real
-  one. Still to do: a joystick on a keyboard without a number pad.
+  one.
 - A second person's PC: other graphics (AMD) and Wi-Fi chips have their
   firmware in the image, but nothing has been tried.
