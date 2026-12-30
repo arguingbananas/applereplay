@@ -244,19 +244,19 @@ Version: 0.8.41
 Package: imagemagick
 Status: install ok installed
 Architecture: i386
-Version: 8:6.9.11.60+dfsg-1.6+deb12u16
+Version: 8:6.9.11.60+dfsg-1.6+deb12u17
 
 Package: imagemagick-6-common
 Status: install ok installed
 Architecture: all
 Source: imagemagick
-Version: 8:6.9.11.60+dfsg-1.6+deb12u16
+Version: 8:6.9.11.60+dfsg-1.6+deb12u17
 
 Package: imagemagick-6.q16
 Status: install ok installed
 Architecture: i386
 Source: imagemagick
-Version: 8:6.9.11.60+dfsg-1.6+deb12u16
+Version: 8:6.9.11.60+dfsg-1.6+deb12u17
 
 Package: init-system-helpers
 Status: install ok installed
@@ -1003,13 +1003,13 @@ Package: libmagickcore-6.q16-6
 Status: install ok installed
 Architecture: i386
 Source: imagemagick
-Version: 8:6.9.11.60+dfsg-1.6+deb12u16
+Version: 8:6.9.11.60+dfsg-1.6+deb12u17
 
 Package: libmagickwand-6.q16-6
 Status: install ok installed
 Architecture: i386
 Source: imagemagick
-Version: 8:6.9.11.60+dfsg-1.6+deb12u16
+Version: 8:6.9.11.60+dfsg-1.6+deb12u17
 
 Package: libmd0
 Status: install ok installed
@@ -1780,23 +1780,23 @@ Status: install ok installed
 Architecture: all
 Version: 4.12.1~deb12u1
 
-Package: linux-image-6.1.0-59-686-pae
+Package: linux-image-6.1.0-60-686-pae
 Status: install ok installed
 Architecture: i386
-Source: linux-signed-i386 (6.1.195+1)
-Version: 6.1.195-1
+Source: linux-signed-i386 (6.1.196+1)
+Version: 6.1.196-1
 
 Package: linux-image-686-pae
 Status: install ok installed
 Architecture: i386
-Source: linux-signed-i386 (6.1.195+1)
-Version: 6.1.195-1
+Source: linux-signed-i386 (6.1.196+1)
+Version: 6.1.196-1
 
 Package: linux-libc-dev
 Status: install ok installed
 Architecture: i386
 Source: linux
-Version: 6.1.195-1
+Version: 6.1.196-1
 
 Package: login
 Status: install ok installed
