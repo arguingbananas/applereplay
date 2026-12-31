@@ -109,6 +109,32 @@ check "the stick's EFI partition: shim, GRUB and its configuration, kernel and i
     i=/work/out/pc/applereplay-pc.img@@1M
     for f in EFI/BOOT/BOOTX64.EFI EFI/BOOT/grubx64.efi vmlinuz initrd.img; do mtype -i $i ::/$f | head -c 4 | grep -q . || { echo "no $f"; exit 1; }; done
     r=$(mtype -i $i ::/EFI/debian/grub.cfg | sed -n "s/.*root=PARTUUID=\([^ ]*\).*/\1/p") && [ -n "$r" ] && sgdisk -i 2 /work/out/pc/applereplay-pc.img | grep -qi "unique GUID: $r"'
+# An old BIOS reads it at about 2 MB/s (pc/overlay/etc/initramfs-tools). It is
+# several cpio archives one after the other, the last one compressed.
+check "a small initramfs: a USB stick's drivers, Intel's graphics, both makers' processor fixes" "$PROJECT/env/run" sh -c '
+    f=/work/out/pc/boot/initrd.img; s=$(wc -c < $f); [ "$s" -lt 30000000 ] || { echo "$s bytes"; exit 1; }
+    python3 -I - $f <<"P"
+import subprocess, sys
+def names(d):
+    pos = 0
+    while pos < len(d):
+        if d[pos:pos + 4] == b"\x28\xb5\x2f\xfd":
+            yield from names(subprocess.run(["zstd", "-dcq"], input=d[pos:], stdout=subprocess.PIPE, check=True).stdout)
+            return
+        if d[pos:pos + 6] != b"070701":     # padding between archives
+            pos += 4
+            continue
+        size, length = (int(d[pos + at:pos + at + 8], 16) for at in (54, 94))
+        yield d[pos + 110:pos + 109 + length].decode()
+        pos = (pos + 110 + length + 3) // 4 * 4
+        pos = (pos + size + 3) // 4 * 4
+have = list(names(open(sys.argv[1], "rb").read()))
+drivers = "xhci-pci ehci-pci uhci-hcd ohci-pci usb-storage uas sd_mod ext4 crc32c_generic usbhid hid-generic i915 bochs"
+need = ["GenuineIntel.bin", "AuthenticAMD.bin", "firmware/i915/", "plymouth/renderers/drm.so", "/applereplay.script"] + ["/%s.ko" % m for m in drivers.split()]
+bad = ["no " + n for n in need if not any(n in h for h in have)]
+bad += [h for h in have if any(n in h for n in ("/amdgpu", "/nouveau", "/btrfs", "hwdb.bin", "/fonts/"))]
+if bad: sys.exit("\n".join(bad[:10]))
+P'
 
 # The first sector's code and the BIOS boot partition, as GRUB's own files have
 # them but for the places bios-boot fills in; and after the image is on a larger

@@ -651,7 +651,7 @@ packages() {
 overlay_actions() {
     case $1 in
     /usr/local/lib/totalreplay/sound-output) echo "kiosk $1" ;;
-    /etc/initramfs-tools/* | /etc/plymouth/* | /usr/share/plymouth/*) echo "mach_kernel $1" ;;
+    /etc/initramfs-tools/* | /etc/default/*-microcode | /etc/plymouth/* | /usr/share/plymouth/*) echo "mach_kernel $1" ;;
     /usr/local/lib/totalreplay/remote-hold | /usr/local/lib/totalreplay/pad-select | /usr/local/sbin/applereplay-pad-pair) echo "none $1" ;;
     /usr/local/lib/totalreplay/* | /usr/local/bin/totalreplay-kiosk | /etc/X11/* | /etc/asound.conf) echo "kiosk $1" ;;
     /etc/triggerhappy/pad-keys.conf) echo "none $1" ;;   # when a controller next connects

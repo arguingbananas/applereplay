@@ -1,0 +1,18 @@
+#!/bin/sh
+# What the PC's initramfs has besides /etc/initramfs-tools/modules, and what
+# Debian's hooks put in that it has no use for (hooks in /etc run last).
+set -e
+[ "${1:-}" = prereqs ] && exit 0
+. /usr/share/initramfs-tools/hook-functions
+
+# Graphics drivers for the moving boot picture, loaded only where the hardware
+# is: Intel's, with its firmware, which it needs from the start on newer chips;
+# and QEMU's, for the tests. AMD's and NVIDIA's are left to the root filesystem,
+# so the picture comes later there: amdgpu's firmware alone is 16 MB.
+manual_add_modules i915 bochs
+
+# The splash draws its own characters; fonts are for Plymouth's text.
+rm -rf "${DESTDIR}/usr/share/fonts" "${DESTDIR}/etc/fonts" "${DESTDIR}/var/cache/fontconfig"
+# udev's list of hardware quirks (14 MB unpacked): the real system has its own.
+rm -f "${DESTDIR}"/usr/lib/udev/hwdb.bin "${DESTDIR}"/etc/udev/hwdb.bin
+exit 0

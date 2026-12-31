@@ -1,0 +1,8 @@
+# Fixes for Intel's processors, loaded by the initramfs before anything else.
+# The stick can be moved to another PC, so they are for every processor and not
+# only for the one here, except for the data-center Xeons of 2023 and later
+# (Sapphire, Emerald and Granite Rapids, Sierra Forest), which have more than half
+# of the 15 MB: a PC with one of those has the fixes of its own firmware.
+IUCODE_TOOL_INITRAMFS=early
+IUCODE_TOOL_SCANCPUS=no
+IUCODE_TOOL_EXTRA_OPTIONS="-s !0x000806f4 -s !0x000806f5 -s !0x000806f6 -s !0x000806f7 -s !0x000806f8 -s !0x000c06f1 -s !0x000c06f2 -s !0x000a06d0 -s !0x000a06d1 -s !0x000a06e1 -s !0x000a06f3"

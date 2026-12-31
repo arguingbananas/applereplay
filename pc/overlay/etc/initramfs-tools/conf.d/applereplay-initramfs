@@ -1,0 +1,7 @@
+# Only the drivers in /etc/initramfs-tools/modules and the hook beside it, not
+# Debian's default "most". An older PC's BIOS reads the kernel and initramfs
+# from the stick at about 2 MB/s, whatever the stick: 95 MB of them took a
+# ThinkPad T61 56 seconds. Everything else loads from the root filesystem.
+MODULES=list
+COMPRESSLEVEL=19
+RESUME=none

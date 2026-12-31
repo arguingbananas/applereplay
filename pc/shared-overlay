@@ -1,6 +1,6 @@
 # Files of ../overlay the PC version uses as they are, one path a line (a
 # directory: all of it). What isn't here is the Apple TV's own: its frame
-# buffer, HDMI sound and remote, its small initramfs, and the message saying it
+# buffer, HDMI sound and remote, its initramfs settings, and the message saying it
 # is safe to unplug (a PC switches itself off).
 etc/avahi/avahi-daemon.conf
 etc/dhcpcd.conf

@@ -1,0 +1,4 @@
+# Fixes for AMD's processors, loaded by the initramfs before anything else. The
+# default, "auto", leaves them out when the computer that makes the initramfs
+# has no AMD processor, but the stick can be started on one.
+AMD64UCODE_INITRAMFS=early
