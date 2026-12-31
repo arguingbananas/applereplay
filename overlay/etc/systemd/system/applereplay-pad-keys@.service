@@ -10,8 +10,8 @@ After=dev-input-%i.device
 User=apple
 Environment=DISPLAY=:0
 ExecStart=/usr/sbin/thd --triggers /etc/triggerhappy/pad-keys.conf /dev/input/%I
-# Switched off with a button held down: let the key go.
-ExecStopPost=-/usr/bin/xdotool keyup Left keyup Right
+# Gone with a button held down, or while pad-select held Ctrl: let every key go.
+ExecStopPost=-/usr/bin/xdotool keyup Left keyup Right keyup Return keyup F2 keyup ctrl
 RuntimeDirectory=applereplay-pad-keys-%i
 
 CapabilityBoundingSet=
