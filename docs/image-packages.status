@@ -2044,7 +2044,7 @@ Package: wpasupplicant
 Status: install ok installed
 Architecture: i386
 Source: wpa
-Version: 2:2.10-12+deb12u3
+Version: 2:2.10-12+deb12u4
 
 Package: x11-common
 Status: install ok installed
