@@ -897,9 +897,12 @@ case "$*" in
 *'test -e /run/update-box-reboot-needed'*) [ -n "${FAKE_OWED:-}" ] && [ ! -e "$FB/rebooted" ] ;;
 *'apt-mark hold'*) echo "kernel packages held: linux-image-686-pae" ;;
 *'cat > '*) cat > /dev/null ;;
+*'mountpoint -q /boot/atv'*) cat > /dev/null; cat "$UPDATE_BOX_OUT/test/update-box-overlay/manifest" ;;   # its overlay is the repo's
+*'upgrade --with-new-pkgs >'*) [ -z "${FAKE_UPGRADE_FAILS:-}" ] ;;
 *compare-versions*) PATH=$FB/../kbin:$PATH sh -c "$*" ;;
 *'apt-get -s upgrade'*) [ -z "${FAKE_PLAN:-}" ] || echo "Inst $FAKE_PLAN [1] (2 Debian:12/stable [i386])" ;;
-*' pending '*|*'cat /var/lib/dpkg/status'*) ;;
+*' pending '*) printf %s "${FAKE_PENDING:-}" ;;
+*'cat /var/lib/dpkg/status'*) ;;
 *) ;;
 esac
 FAKE
@@ -941,6 +944,18 @@ owed_messages() {
         { echo "warned about a box given by name:"; cat "$SWT/owed.txt"; return 1; }
 }
 check "update-box packages: one reboot message when a swap's reboot comes, and a warning for a box given by address" owed_messages
+pad_reboot_checks() {
+    # bluez added, then the upgrade fails: the advice must have come already,
+    # for the next run finds nothing to add.
+    ! FAKE_PENDING='+ bluez' FAKE_PLAN=libexpat1 FAKE_UPGRADE_FAILS=1 owed_reboot '' > /dev/null && grep -q 'the upgrade failed' "$SWT/owed.txt" &&
+        grep -q 'Before pairing a wireless controller, reboot' "$SWT/owed.txt" ||
+        { echo "no reboot advice when the upgrade failed after bluez came:"; cat "$SWT/owed.txt"; return 1; }
+    [ "$(FAKE_PENDING='+ bluez' owed_reboot '')" = not ] && tail -3 "$SWT/owed.txt" | grep -q 'Before pairing a wireless controller, reboot' ||
+        { echo "no reboot advice at the end:"; cat "$SWT/owed.txt"; return 1; }
+    owed_reboot '' > /dev/null && ! grep -q 'Before pairing' "$SWT/owed.txt" ||
+        { echo "advice though nothing was added:"; cat "$SWT/owed.txt"; return 1; }
+}
+check "update-box packages says to reboot before pairing a controller, even when the upgrade after bluez fails" pad_reboot_checks
 kernel_behind_checks() {
     # The headers newer than the running kernel: its missing fixes aren't listed
     # any more, so packages must say so. (6.1.99 is older, though not as text.)

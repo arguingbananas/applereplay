@@ -315,6 +315,11 @@ swaps() {
 # swap_words PAIRS: "OLD replaced by NEW, NEW added", for people.
 swap_words() { echo "$1" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), ($1 == "+" ? $2 " added" : $1 " replaced by " $2) }'; }
 SW=/usr/local/lib/totalreplay/update-box-swap
+pad_reboot_note() { # SWAPS
+    # btusb, loaded already if the adapter was plugged in, takes its setting
+    # (modprobe.d) only when it is loaded.
+    ! echo "$1" | grep -qx '+ bluez' || echo "Before pairing a wireless controller, reboot: ssh in and run sudo reboot"
+}
 # swap_reboot: the reboot a swap needs. The box may come back with another
 # address (1.0.2's dhcpcd sends a client ID where dhclient didn't, and the
 # router gave Apple Replay a new address once), so a host given by address
@@ -452,6 +457,9 @@ packages() {
             die "the swap failed on $host (see above); run tools/update-box packages again: it reboots the box if the old package went"
         # A package only added leaves nothing old running: no reboot.
         ! echo "$pending" | grep -qv '^+ ' || owed=1
+        # Said at once, as well as at the end: if the upgrade below fails, the
+        # next run has nothing left to add, and wouldn't say it.
+        [ -n "$owed" ] || pad_reboot_note "$pending"
     fi
 
     echo "Upgrading (the game slows down while dpkg works)..."
@@ -483,11 +491,7 @@ packages() {
     if [ -z "$owed" ] && echo "$plan" | grep -q -E '^(libc6|libc-bin|systemd|libsystemd0|udev|dbus|openssh-server|libssl3|xserver-xorg-core|libsdl2-2.0-0) '; then
         echo "A reboot is advisable (libc, systemd, OpenSSH, OpenSSL, X or SDL was upgraded): ssh in and run sudo reboot"
     fi
-    if [ -z "$owed" ] && echo "$pending" | grep -qx '+ bluez'; then
-        # btusb, loaded already if the adapter was plugged in, takes its
-        # setting (modprobe.d) only when it is loaded.
-        echo "Before pairing a wireless controller, reboot: ssh in and run sudo reboot"
-    fi
+    [ -n "$owed" ] || pad_reboot_note "$pending"
     if [ -n "$owed" ]; then
         # The old package's programs keep running until a reboot, and an ifup
         # or ifdown meanwhile (tools/update-box wifi) would start the new one

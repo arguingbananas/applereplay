@@ -143,6 +143,7 @@ check "a controller's spare buttons work Total Replay's menu, apart from the rem
     u=etc/systemd/system/applereplay-pad-keys@.service t=etc/triggerhappy/pad-keys.conf
     grep -qx "User=apple" $u && grep -qx "ExecStart=/usr/sbin/thd --triggers /$t /dev/input/%I" $u && grep -qx "BindsTo=dev-input-%i.device" $u &&
     grep -q "ID_INPUT_JOYSTICK.*applereplay-pad-keys@%k.service" etc/udev/rules.d/99-applereplay-pad-keys.rules &&
+    grep -q "^ExecStopPost=.*keyup Left keyup Right keyup Return keyup F2 keyup ctrl$" "$u" &&
     [ -x usr/local/lib/totalreplay/pad-select ] && [ ! -e etc/triggerhappy/triggers.d/pad-keys.conf ] &&
     # Every key pressed and held is let go, and nothing games use is taken.
     [ "$(sed -n "s/ 1 xdotool keydown//p" $t | tr -s " ")" = "$(sed -n "s/ 0 xdotool keyup//p" $t | tr -s " ")" ] &&

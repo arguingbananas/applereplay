@@ -7,6 +7,8 @@
 #   applereplay-pad-pair plugged    the adapter has appeared (udev starts this):
 #                                   look, unless the box is booting and already
 #                                   knows a controller
+#   applereplay-pad-pair replugged  as plugged, whenever it is (this script, when
+#                                   the adapter was replugged during a search)
 #
 # The box only searches: it is never discoverable, and pairable only for the
 # moment it takes to pair the controller it found (bluetoothd saves no key
@@ -30,7 +32,7 @@ INPUTS=${PAD_PAIR_INPUTS:-/proc/bus/input/devices}
 ADAPTERS=${PAD_PAIR_ADAPTERS:-/sys/class/bluetooth}
 
 case ${1:-} in
-now | plugged) ;;
+now | plugged | replugged) ;;
 *) echo "usage: applereplay-pad-pair now|plugged" >&2; exit 2 ;;
 esac
 
@@ -92,6 +94,8 @@ pairable() { # on|off
         sleep 1
     done
 }
+# Before every search, or there is none.
+not_pairable() { pairable off || { echo "can't make the box unpairable: not searching" >&2; exit 1; }; }
 finish() {
     say 'pairable off'
     say 'scan off'
@@ -121,13 +125,13 @@ start_over_if_replugged() {
     echo "the adapter was unplugged: starting over"
     finish
     trap - EXIT
-    exec sh "$0" now
+    exec sh "$0" replugged
 }
 
 failures() { grep -ac 'Failed to pair' "$RUN/out"; }
 pair() { # MAC
     say 'scan off'
-    pairable on || { echo "$1: can't make the box pairable" >&2; return 1; }
+    pairable on || { echo "$1: can't make the box pairable" >&2; say 'pairable off'; not_pairable; return 1; }
     failed=$(failures)
     say "pair $1"
     started=$(now)
@@ -135,9 +139,9 @@ pair() { # MAC
     until info_has "$1" 'Bonded: yes'; do
         start_over_if_replugged
         if [ $(($(now) - started)) -ge "$SECONDS_TO_PAIR" ] || [ "$(failures)" -gt "$failed" ]; then
-            echo "$1: pairing failed; still looking"
-            pairable off
             ctl remove "$1" > /dev/null
+            not_pairable
+            echo "$1: pairing failed; still looking"
             return 1
         fi
         sleep 1
@@ -156,7 +160,7 @@ pair() { # MAC
     echo "$1: paired and connected"
 }
 
-pairable off || { echo "can't make the box unpairable: not searching" >&2; exit 1; }
+not_pairable
 
 # Controllers in use already, by address: another may be wanted beside them.
 before=
@@ -173,12 +177,21 @@ while [ "$(now)" -lt "$end" ]; do
     [ $((round % 8)) -ne 0 ] || others=
     for m in $(ctl devices | macs); do
         # A known one switched on instead of put in pairing mode has connected
-        # by itself. Stop: searching on would only slow the game's radio.
+        # by itself. Stop: searching on would only slow the game's radio. But
+        # a replug drops one in use, which then comes back by itself, and it is
+        # what people do to pair another: so look on for that one.
         [ "$(now)" -lt "$end" ] || break
         start_over_if_replugged
         case " $before $others " in
         *" $m "*) continue ;;
-        *) in_use "$m" && { echo "$m: known, and connected by itself"; exit 0; } ;;
+        *)
+            if in_use "$m"; then
+                echo "$m: known, and connected by itself"
+                [ "$1" != now ] || exit 0
+                before="$before $m"
+                continue
+            fi
+            ;;
         esac
         about=$(ctl info "$m")
         # Heard in this search (RSSI), and a controller.
@@ -210,5 +223,6 @@ while [ "$(now)" -lt "$end" ]; do
     start_over_if_replugged
     sleep 2
 done
+[ "$1" = now ] || [ -z "$before" ] || { echo "no other controller found"; exit 0; }
 echo "no controller found; to look again, plug the adapter in again or hold the Apple Remote's centre button for 5 seconds"
 exit 1

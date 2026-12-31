@@ -129,6 +129,13 @@ second_try() {
     pad_pair now && [ "$(grep -c "^pair $PAD" "$W/s/log")" = 2 ] && grep -q 'pairing failed; still looking' "$W/s/out"
 }
 check "after a failed pairing it goes on looking, and pairs it the next time" second_try
+still_open() { # bluetoothd stops listening once it is pairing, and the pairing fails
+    fresh; device "$W/s/heard/$PAD" input-gaming no -50; echo 1 > "$W/s/refuse"
+    ( n=0; until [ $n -ge 200 ] || grep -q '^pairable on' "$W/s/log"; do n=$((n + 1)); /bin/sleep 0.02; done; /bin/sleep 0.03; : > "$W/s/stuck" ) &
+    pad_pair now; r=$?; wait
+    [ $r != 0 ] && grep -q 'not searching' "$W/s/out" && ! grep -q '^searching, pairable: yes' "$W/s/log" && [ "$(cat "$W/s/pairable")" = no ]
+}
+check "after a failed pairing it doesn't search on if the box stays pairable" still_open
 again() {
     fresh; device "$W/s/devices/$PAD" input-gaming yes; device "$W/s/heard/$PAD" input-gaming yes -50
     ( sleep 1; device "$W/s/heard/$PAD" input-gaming no -50; cp "$W/s/heard/$PAD" "$W/s/devices/" ) &
@@ -152,6 +159,13 @@ second_one() {
     device "$W/s/heard/$PAD" input-gaming no -50; pad_pair now && said "pair $PAD"
 }
 check "a controller already in use doesn't end the search for another" second_one
+replugged_with_one_on() { # the one in use comes back by itself first
+    fresh; device "$W/s/devices/$KBD" input-gaming yes
+    ( n=0; until [ $n -ge 100 ] || grep -q 'scan on' "$W/s/log"; do n=$((n + 1)); /bin/sleep 0.05; done
+      echo "U: Uniq=bb:bb:bb:bb:bb:02" >> "$W/s/inputs"; /bin/sleep 1; device "$W/s/devices/$PAD" input-gaming no -50 ) &
+    pad_pair plugged; r=$?; wait; [ $r = 0 ] && said "pair $PAD" && ! said "remove $KBD"
+}
+check "a replug with a controller on finds another one, though the first comes back by itself" replugged_with_one_on
 at_boot() { # at boot, with a known one: nothing; with none: look
     fresh; device "$W/s/devices/$PAD" input-gaming yes
     BOOT=999999999 pad_pair plugged && [ ! -s "$W/s/log" ] && grep -q 'already paired' "$W/s/out" || return 1
