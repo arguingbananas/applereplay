@@ -109,7 +109,7 @@ check "the stick's EFI partition: shim, GRUB and its configuration, kernel and i
     i=/work/out/pc/applereplay-pc.img@@1M
     for f in EFI/BOOT/BOOTX64.EFI EFI/BOOT/grubx64.efi vmlinuz initrd.img; do mtype -i $i ::/$f | head -c 4 | grep -q . || { echo "no $f"; exit 1; }; done
     r=$(mtype -i $i ::/EFI/debian/grub.cfg | sed -n "s/.*root=PARTUUID=\([^ ]*\).*/\1/p") && [ -n "$r" ] && sgdisk -i 2 /work/out/pc/applereplay-pc.img | grep -qi "unique GUID: $r"'
-# An old BIOS reads it at about 2 MB/s (pc/overlay/etc/initramfs-tools). It is
+# An old BIOS reads it slowly (pc/overlay/etc/initramfs-tools). It is
 # several cpio archives one after the other, the last one compressed.
 check "a small initramfs: a USB stick's drivers, Intel's graphics, both makers' processor fixes" "$PROJECT/env/run" sh -c '
     f=/work/out/pc/boot/initrd.img; s=$(wc -c < $f); [ "$s" -lt 30000000 ] || { echo "$s bytes"; exit 1; }
