@@ -116,7 +116,7 @@ tools/update-box kernel applereplay-pc.local             # start it with the new
 
 - Laptops: the volume keys work (brightness keys do by themselves on the one
   tried); closing the lid for 10 seconds shuts it down cleanly, unless a TV or
-  monitor is connected; and so does a nearly empty battery, untried on a real
-  one.
+  monitor is connected; and so does a nearly empty battery (5%). One laptop
+  has been tried, not yet with a TV connected.
 - A second person's PC: other graphics (AMD) and Wi-Fi chips have their
   firmware in the image, but nothing has been tried.
