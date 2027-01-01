@@ -1,5 +1,5 @@
 diff --git a/res/linapple.conf b/res/linapple.conf
-index 9c9b8d5..0e250fe 100644
+index 9c9b8d55..0e250fef 100644
 --- a/res/linapple.conf
 +++ b/res/linapple.conf
 @@ -195,6 +195,9 @@ Mouse Capture = 1
@@ -12,23 +12,23 @@ index 9c9b8d5..0e250fe 100644
  # Host Gamepad Indices, Buttons, and Axes.
  # Joystick 0's first button drives PB0 and its second PB1; the second is
  # used only when Joystick 1 = 0. Joystick 1's button drives PB2 and, since a
-diff --git a/src/core/Registry.h b/src/core/Registry.h
-index 55dbe37..6e61e86 100644
---- a/src/core/Registry.h
-+++ b/src/core/Registry.h
-@@ -47,6 +47,7 @@ constexpr const char* cfg_slot6_autoload = "Slot 6 Autoload";
+diff --git a/src/frontends/common/FrontendConfig.h b/src/frontends/common/FrontendConfig.h
+index e8062b53..1833a6c9 100644
+--- a/src/frontends/common/FrontendConfig.h
++++ b/src/frontends/common/FrontendConfig.h
+@@ -35,6 +35,7 @@ constexpr const char* key_slot6_autoload = "Slot 6 Autoload";
  
- constexpr const char* cfg_joy_type1 = "Joystick 0";
- constexpr const char* cfg_joy_type2 = "Joystick 1";
-+constexpr const char* cfg_joy_fallback1 = "Joystick 0 Fallback";
- constexpr const char* cfg_joy_index1 = "Joystick 0 Index";
- constexpr const char* cfg_joy_index2 = "Joystick 1 Index";
- constexpr const char* cfg_joy_button1_1 = "Joystick 0 Button 1";
+ constexpr const char* key_joy_type1 = "Joystick 0";
+ constexpr const char* key_joy_type2 = "Joystick 1";
++constexpr const char* key_joy_fallback1 = "Joystick 0 Fallback";
+ constexpr const char* key_joy_index1 = "Joystick 0 Index";
+ constexpr const char* key_joy_index2 = "Joystick 1 Index";
+ constexpr const char* key_joy_button1_1 = "Joystick 0 Button 1";
 diff --git a/src/frontends/common/sdl/JoystickFrontend.cpp b/src/frontends/common/sdl/JoystickFrontend.cpp
-index 8ec5011..2f780f5 100644
+index ee5a98cd..02768505 100644
 --- a/src/frontends/common/sdl/JoystickFrontend.cpp
 +++ b/src/frontends/common/sdl/JoystickFrontend.cpp
-@@ -363,7 +363,15 @@ auto joy_frontend_initialize() -> void {
+@@ -362,7 +362,15 @@ auto joy_frontend_initialize() -> void {
      joy_config.joy_type.at(joy_id) = fallback_type;
    };
  
@@ -36,7 +36,7 @@ index 8ec5011..2f780f5 100644
 +  // What drives joystick 0 while no gamepad is connected.
 +  constexpr uint32_t fallback_mouse = 4;
 +  uint32_t fallback = fallback_mouse;
-+  if (load(cfg_joy_fallback1, &val) && val < joystick_config_type_count &&
++  if (load(frontend_config::key_joy_fallback1, &val) && val < joystick_config_type_count &&
 +      joystick_config_device(val) != joystick_device_joystick) {
 +    fallback = val;
 +  }
@@ -46,10 +46,10 @@ index 8ec5011..2f780f5 100644
  
    // The mask follows the devices actually present, so a configured second
 diff --git a/tests/test_frontend_sdl2.cpp b/tests/test_frontend_sdl2.cpp
-index 0545cbf..dba762d 100644
+index 190cca3f..bb599c76 100644
 --- a/tests/test_frontend_sdl2.cpp
 +++ b/tests/test_frontend_sdl2.cpp
-@@ -2014,4 +2014,101 @@ TEST_CASE("SDL2 Frontend Sends the Second Pad's D-Pad to Paddles 2 and 3") {
+@@ -2056,4 +2056,101 @@ TEST_CASE("SDL2 Frontend Sends the Second Pad's D-Pad to Paddles 2 and 3") {
    CHECK(pad_pread(2) == 255);
    CHECK(pad_pread(3) == 255);
  }

@@ -26,7 +26,7 @@ check "it's byte-identical to the image's linapple-sdl2" \
 
 check "rebuilding with no changes compiles nothing" sh -c "
     $D build >'$T/build.log' 2>&1 && [ \"\$(grep -c 'Building CXX object' '$T/build.log')\" = 0 ]"
-touch "$T/src/src/frontends/common/VideoStretch.cpp"
+touch "$T/src/src/util/VideoStretch.cpp"
 check "changing one file recompiles only that file" sh -c "
     $D build >'$T/build.log' 2>&1 && [ \"\$(grep -c 'Building CXX object' '$T/build.log')\" = 1 ]"
 

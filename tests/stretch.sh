@@ -23,10 +23,10 @@ check "patches/ apply to the pinned commit" sh -c "
 W=/work/out/test/stretch
 # The harness is our code: any compiler warning in it fails. VideoStretch.cpp
 # is upstream's, built as the image builds it (its warnings are upstream's).
-HFLAGS="-std=c++11 -Wall -Wextra -Werror -I $W/image/src"
+HFLAGS="-std=c++11 -Wall -Wextra -Werror -I $W/image/src -I $W/image/src/util/include"
 check "the harness builds, with no compiler warnings (-Wall -Wextra)" "$PROJECT/env/run" sh -c "
     g++ -O2 $HFLAGS -c /work/tests/stretch-harness.cpp -o $W/image/harness.o &&
-    g++ -std=c++11 -O2 -I $W/image/src -c $W/image/src/frontends/common/VideoStretch.cpp -o $W/image/vs.o &&
+    g++ -std=c++11 -O2 -I $W/image/src -I $W/image/src/util/include -c $W/image/src/util/VideoStretch.cpp -o $W/image/vs.o &&
     g++ $W/image/harness.o $W/image/vs.o -o $W/image/harness"
 "$T/image/harness" > "$T/x86_64.txt"
 check "839 cases ran" sh -c "[ \$(wc -l < '$T/x86_64.txt') = 839 ]"
@@ -36,7 +36,7 @@ check "bands of whole blocks match the full frame at 768, 720 and 672 lines" "$T
 # pixels, and nothing reported. About 15 s.
 check "under AddressSanitizer and UndefinedBehaviorSanitizer: the same pixels, nothing reported" "$PROJECT/env/run" sh -c "
     g++ -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all $HFLAGS \
-        /work/tests/stretch-harness.cpp $W/image/src/frontends/common/VideoStretch.cpp -o $W/image/harness-san &&
+        /work/tests/stretch-harness.cpp $W/image/src/util/VideoStretch.cpp -o $W/image/harness-san &&
     $W/image/harness-san > $W/san.txt && $W/image/harness-san bands > /dev/null && cmp $W/san.txt $W/x86_64.txt"
 
 # The same on the box's own architecture, if a devroot is unpacked.
@@ -45,8 +45,8 @@ if [ -x "$PROJECT/out/devroot/usr/bin/g++" ]; then
     # The devroot sees $T as /usr/local/src/linapple.
     DEVROOT_SRC=$T DEVROOT_BUILD=$T/devbuild "$PROJECT/env/devroot" run sh -c "
         cd /usr/local/src/linapple && cp /dev/stdin /tmp/h.cpp &&
-        g++ -std=c++11 -O2 -Wall -Wextra -Werror -I image/src -c /tmp/h.cpp -o image/h32.o &&
-        g++ -std=c++11 -O2 -I image/src -c image/src/frontends/common/VideoStretch.cpp -o image/vs32.o &&
+        g++ -std=c++11 -O2 -Wall -Wextra -Werror -I image/src -I image/src/util/include -c /tmp/h.cpp -o image/h32.o &&
+        g++ -std=c++11 -O2 -I image/src -I image/src/util/include -c image/src/util/VideoStretch.cpp -o image/vs32.o &&
         g++ image/h32.o image/vs32.o -o image/harness32 &&
         image/harness32 > i386.txt && { image/harness32 bands; echo \$? > bands32.rc; }" \
         < "$PROJECT/tests/stretch-harness.cpp" > "$T/bands32.txt" 2> "$T/err32.log"

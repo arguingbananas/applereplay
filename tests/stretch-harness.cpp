@@ -10,8 +10,8 @@
 #include <cstring>
 #include <vector>
 
-#include "frontends/common/VideoStretch.h"
-#include "frontends/common/VideoSurface.h"
+#include "util/VideoStretch.h"
+#include "util/VideoSurface.h"
 
 auto video_destroy_surface(VideoSurface* /*s*/) -> void {}
 
