@@ -101,6 +101,10 @@ check "a keyboard's volume keys set the volume, by a triggerhappy of its own" sh
     u="$0/etc/systemd/system/applereplay-volume-keys@.service"
     grep -q "ID_INPUT_KEY.*applereplay-volume-keys@%k.service" "$0/etc/udev/rules.d/99-applereplay-volume-keys.rules" &&
     [ -e "$0$(sed -n "s/^ExecStart=.*--triggers \([^ ]*\) .*/\1/p" "$u")" ] && grep -qx "Package: alsa-utils" "$0/var/lib/dpkg/status"' "$R"
+check "a laptop's battery: watched from when its driver finds it, not by a look at the start that can come too early" sh -c '
+    [ -x "$0/usr/local/sbin/applereplay-battery" ] && [ -e "$0/etc/systemd/system/applereplay-battery.service" ] &&
+    grep -q "POWER_SUPPLY_TYPE}==\"Battery\".*SYSTEMD_WANTS}+=\"applereplay-battery.timer\"$" "$0/etc/udev/rules.d/99-applereplay-battery.rules" &&
+    ! grep -q "^Condition" "$0/etc/systemd/system/applereplay-battery.timer"' "$R"
 check "a laptop's lid: watched, and never left to logind, which would sleep" sh -c '
     [ -x "$0/usr/local/sbin/applereplay-lid" ] && [ -e "$0/etc/triggerhappy/lid.conf" ] && [ -e "$0/etc/systemd/system/applereplay-lid-off.service" ] &&
     grep -q "Lid Switch.*applereplay-lid@%k.service" "$0/etc/udev/rules.d/99-applereplay-lid.rules" && [ -e "$0/etc/systemd/system/applereplay-lid@.service" ] &&
@@ -193,6 +197,7 @@ check "X uses the kernel's graphics driver, and linapple the largest factor for 
     grep -q "modeset" /home/apple/.local/share/xorg/Xorg.0.log /var/log/Xorg.0.log 2>/dev/null &&
     s=$(tr , " " < /sys/class/graphics/fb0/virtual_size) && f=$(/usr/local/lib/totalreplay/screen-factor $s) &&
     journalctl -b -t screen-factor --no-pager | grep -q "factor $f\$"'
+check "without a battery, nothing watches one" vm '! systemctl -q is-active applereplay-battery.timer'
 check "it draws 60 frames a second" vm 'sudo fps 10 | grep -qE "median (59|6[01])"'
 check "the firewall is loaded, and only SSH and mDNS listen" vm '
     sudo nft list ruleset | grep -q "hook input.*policy drop" &&

@@ -1,12 +1,9 @@
 [Unit]
 Description=Look at the battery every minute
-# A PC without a battery has nothing to look at.
-ConditionPathExistsGlob=/sys/class/power_supply/BAT*
+# Started by 99-applereplay-battery.rules when a battery appears; a PC without
+# one has nothing to look at.
 
 [Timer]
 OnBootSec=2min
 OnUnitActiveSec=1min
 AccuracySec=10s
-
-[Install]
-WantedBy=timers.target

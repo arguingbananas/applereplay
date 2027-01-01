@@ -68,7 +68,7 @@ chown -R apple:apple /var/games/apple2
 
 echo "== services"
 install -d -m 2755 -g systemd-journal /var/log/journal
-systemctl enable applereplay-battery.timer ssh.service avahi-daemon.service systemd-timesyncd.service networking.service \
+systemctl enable ssh.service avahi-daemon.service systemd-timesyncd.service networking.service \
     nftables.service applereplay-splash-end.service applereplay-wifi.service
 systemctl mask apt-daily.timer apt-daily-upgrade.timer plymouth-quit.service plymouth-quit-wait.service
 systemctl disable wpa_supplicant.service 2>/dev/null || true
