@@ -65,7 +65,7 @@ check "linapple is windowed, at 1.75x unless the session finds a better fit for 
     grep -qx "Fullscreen = 0" etc/totalreplay/linapple.conf'
 check "the joystick is a controller whenever one is plugged in, else the keypad" joystick_setup "$R"
 check "the session reads the game disk into memory, in the background" sh -c "
-    grep -qx 'cat /var/games/apple2/total-replay.hdv > /dev/null &' usr/local/lib/totalreplay/xsession"
+    grep -qxF '(cat /var/games/apple2/total-replay.hdv > /dev/null &)' usr/local/lib/totalreplay/xsession"
 check "Caps Lock is on at startup (the session turns X's on; the Apple follows it)" sh -c '
     grep -qx "Caps Lock Mode = 0" etc/totalreplay/linapple.conf &&
     grep -q "^xdotool key Caps_Lock" usr/local/lib/totalreplay/xsession &&
