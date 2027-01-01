@@ -49,6 +49,11 @@ sed -i -e '/^Joystick 0 Fallback = /d' \
 # software framebuffer through GL.
 export SDL_RENDER_DRIVER=software SDL_FRAMEBUFFER_ACCELERATION=0
 
+# Read the whole game disk once, into memory: a read from the stick waits behind
+# whatever is being written to it, up to 2 s, and the emulator stands still
+# meanwhile. It takes about 1.5 s, in the background.
+cat /var/games/apple2/total-replay.hdv > /dev/null &
+
 # stdbuf: line by line, or its messages reach the journal only when it exits.
 exec systemd-cat -t linapple stdbuf -oL /usr/local/bin/linapple-sdl2 \
     --config "$HOME/.config/linapple/linapple.conf" \
