@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Does anything keep growing? Reads tests/memory-box's readings (a file):
+
+    tests/memory-report READINGS
+
+The first quarter is left out (programs still settling after their start), then
+the middle of the next quarter's readings is compared with the last quarter's,
+for the system and for each program that ran throughout. Steady growth of more
+than LIMIT KB (or FILES open files) between the two is a leak: exit status 1.
+"""
+import statistics
+import sys
+
+if sys.version_info < (3, 11):
+    sys.exit("memory-report: needs Python 3.11 or newer (this is %d.%d)" % sys.version_info[:2])
+
+LIMIT = 1024  # KB, for a program; the system as a whole may move by SYSTEM
+SYSTEM = 8192
+FILES = 5
+GROWS_DOWN = "MemAvailable"
+
+
+def read(path):
+    series = {}
+    with open(path, encoding="ascii", errors="replace") as readings:
+        for line in readings:
+            f = line.split()
+            if len(f) == 5 and f[2] == "SYS":
+                series.setdefault(("system", f[3], "KB"), []).append((int(f[0]), int(f[4])))
+            elif len(f) == 7 and f[2] == "PROC":
+                series.setdefault((f[4], f[3], "KB"), []).append((int(f[0]), int(f[5])))
+                series.setdefault((f[4], f[3], "files"), []).append((int(f[0]), int(f[6])))
+    return series
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__.strip())
+    series = read(sys.argv[1])
+    times = sorted({t for points in series.values() for t, _ in points})
+    if len(times) < 12:
+        sys.exit("memory-report: %d readings are too few to tell (12 or more)" % len(times))
+    start, end = times[0], times[-1]
+    quarter = (end - start) / 4
+    hours = quarter * 2 / 3600
+    leaks = 0
+    for (name, which, unit), points in sorted(series.items()):
+        if name == "system" and which not in (GROWS_DOWN, "SUnreclaim", "Shmem"):
+            continue
+        early = [v for t, v in points if start + quarter <= t <= start + 2 * quarter]
+        late = [v for t, v in points if t >= end - quarter]
+        if len(early) < 3 or len(late) < 3:
+            continue  # came or went during the test
+        a, b = statistics.median(early), statistics.median(late)
+        grown = a - b if which == GROWS_DOWN else b - a
+        limit = FILES if unit == "files" else SYSTEM if name == "system" else LIMIT
+        leak = grown > limit
+        leaks += leak
+        if leak or name == "system" or name.startswith(("linapple", "Xorg")) or (unit == "KB" and grown > LIMIT / 8):
+            label = which if name == "system" else "%s (%s)" % (name, which)
+            print("%-28s %8d -> %8d %-5s in %.1f h%s" % (label, a, b, unit, hours, "  GROWS" if leak else ""))
+    print("%d readings over %.1f h: %s" % (len(times), (end - start) / 3600, "%d keep growing" % leaks if leaks else "nothing keeps growing"))
+    return 1 if leaks else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
