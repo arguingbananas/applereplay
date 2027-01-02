@@ -1,0 +1,63 @@
+#!/bin/sh
+# The box's side of `tools/update-box linapple` and `rollback`, run there as
+# root. A power cut at any step leaves whole files, old or new, never an empty
+# one: each is written beside the one it replaces and synced to the stick, and
+# only then renamed over it.
+#   update-box-linapple install DIR   DIR's linapple-sdl2 (and linapple-sdl1, if
+#                         it has one) in place of the box's, and DIR/release-linapple's
+#                         lines in the release file. What they replace is kept
+#                         in $PREV
+#   update-box-linapple rollback      $PREV's back in place
+# $PREV/replacing is there from before the first rename until the last one: an
+# install that finds it goes on from one that was cut off, and leaves $PREV as
+# that one made it, so that rollback still goes back to what ran before both.
+# BIN, PREV and RELEASE can be changed for tests.
+set -eu
+BIN=${BIN:-/usr/local/bin}
+PREV=${PREV:-/usr/local/lib/totalreplay/previous}
+RELEASE=${RELEASE:-/etc/applereplay-release}
+LINES='^(LINAPPLE_REF|LINAPPLE_PATCHES|LINAPPLE_SDL2_SHA256|LINAPPLE_SDL1_SHA256|LINAPPLE_UPDATED)='
+BINS="linapple-sdl2 linapple-sdl1"
+
+# switch DIR LINES_FILE: DIR's binaries and the release file's linapple lines.
+switch() {
+    for f in $BINS; do
+        [ ! -f "$1/$f" ] || install -m 755 "$1/$f" "$BIN/$f.new"
+    done
+    { grep -v -E "$LINES" "$RELEASE" || true; grep -E "$LINES" "$2" || true; } > "$RELEASE.new"
+    chmod 644 "$RELEASE.new"
+    sync
+    for f in $BINS; do
+        [ ! -f "$1/$f" ] || mv "$BIN/$f.new" "$BIN/$f"
+    done
+    mv "$RELEASE.new" "$RELEASE"
+    sync
+}
+
+case ${1:-}:$# in
+install:2)
+    if [ ! -e "$PREV/replacing" ]; then
+        rm -rf "$PREV.new"
+        mkdir -p "$PREV.new"
+        for f in $BINS; do
+            [ ! -f "$2/$f" ] || cp -p "$BIN/$f" "$PREV.new/"
+        done
+        cp -p "$RELEASE" "$PREV.new/applereplay-release"
+        : > "$PREV.new/replacing"
+        sync
+        rm -rf "$PREV"
+        mv "$PREV.new" "$PREV"
+        sync
+    fi
+    switch "$2" "$2/release-linapple"
+    rm "$PREV/replacing"
+    sync
+    ;;
+rollback:1)
+    [ -f "$PREV/linapple-sdl2" ] && [ -f "$PREV/applereplay-release" ] || { echo "nothing to roll back to" >&2; exit 1; }
+    switch "$PREV" "$PREV/applereplay-release"
+    rm -rf "$PREV"
+    sync
+    ;;
+*) echo "usage: update-box-linapple install DIR | rollback" >&2; exit 2 ;;
+esac

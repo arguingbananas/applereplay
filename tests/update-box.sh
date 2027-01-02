@@ -595,6 +595,177 @@ if command -v bwrap > /dev/null && bwrap --unshare-all --ro-bind / / true 2> /de
 else
     echo "  skip  the overlay guard's undo (needs bwrap with user namespaces)"
 fi
+
+# Power cuts. power/: cp, mv, rm and install that stop the tool dead at the
+# CUT_AT-th of them, and a sync that only notes what every file under POWER_DIRS
+# holds at that moment. power_lost then does the worst a real one may: a file
+# whose contents were never synced comes back empty.
+PW=$KS/power
+mkdir -p "$PW"
+for c in cp mv rm install; do
+    cat > "$PW/$c" <<EOF
+#!/bin/sh
+n=\$((\$(cat "\$POWER/count") + 1)); echo \$n > "\$POWER/count"
+[ \$n != "\${CUT_AT:-}" ] || { kill -9 \$PPID; exit 1; }
+exec /usr/bin/$c "\$@"
+EOF
+done
+cat > "$PW/sync" <<'EOF'
+#!/bin/sh
+# shellcheck disable=SC2086 # directories, split on purpose
+find $POWER_DIRS -type f -exec sha256sum {} + | cut -d' ' -f1 >> "$POWER/synced"
+EOF
+chmod +x "$PW/"*
+power_lost() { # DIR...
+    find "$@" -type f | while read -r f; do
+        grep -qxF "$(sha256sum < "$f" | cut -d' ' -f1)" "$POWER/synced" || : > "$f"
+    done
+}
+power_on() { echo 0 > "$POWER/count"; : > "$POWER/synced"; POWER=$POWER POWER_DIRS="$*" "$PW/sync"; } # DIR...
+
+# tools/update-box-linapple
+LT=$PROJECT/tools/update-box-linapple
+LS=$KS/linapple
+ltool() { # [CUT_AT=N] ltool ARGS
+    POWER=$LS/p POWER_DIRS="$LS/bin $LS/etc $LS/lib" PATH=$PW:$PATH BIN=$LS/bin PREV=$LS/lib/previous RELEASE=$LS/etc/release sh "$LT" "$@" 2>> "$LS/log"
+}
+lsetup() {
+    rm -rf "${LS:?}"; mkdir -p "$LS/bin" "$LS/etc" "$LS/lib" "$LS/new" "$LS/p"
+    echo old2 > "$LS/bin/linapple-sdl2"; echo old1 > "$LS/bin/linapple-sdl1"
+    printf 'KERNEL=k\nLINAPPLE_REF=old\n' > "$LS/etc/release"
+    echo new2 > "$LS/new/linapple-sdl2"; echo new1 > "$LS/new/linapple-sdl1"
+    printf 'LINAPPLE_REF=new\nLINAPPLE_UPDATED="now"\n' > "$LS/new/release-linapple"
+    POWER=$LS/p; power_on "$LS/bin" "$LS/etc" "$LS/lib"
+}
+lhas() { echo "$(cat "$LS/bin/linapple-sdl2") $(cat "$LS/bin/linapple-sdl1") $(tr '\n' ' ' < "$LS/etc/release")"; }
+LOLD="old2 old1 KERNEL=k LINAPPLE_REF=old " LNEW='new2 new1 KERNEL=k LINAPPLE_REF=new LINAPPLE_UPDATED="now" '
+lwhole() {
+    case "$(cat "$LS/bin/linapple-sdl2")$(cat "$LS/bin/linapple-sdl1")" in old2old1 | new2old1 | old2new1 | new2new1) ;; *) false ;; esac &&
+        case "$(tr '\n' ' ' < "$LS/etc/release")" in "KERNEL=k LINAPPLE_REF=old " | 'KERNEL=k LINAPPLE_REF=new LINAPPLE_UPDATED="now" ') ;; *) false ;; esac
+}
+linapple_swap() {
+    lsetup; ltool install "$LS/new" && [ "$(lhas)" = "$LNEW" ] && ltool rollback && [ "$(lhas)" = "$LOLD" ] && ! ltool rollback &&
+        rm "$LS/new/linapple-sdl1" && ltool install "$LS/new" && [ "$(lhas)" = "${LNEW%%new1*}old1${LNEW#*new1}" ] && ltool rollback && [ "$(lhas)" = "$LOLD" ] || { lhas; cat "$LS/log"; return 1; }
+}
+linapple_power_cut() {
+    for op in install rollback; do
+        i=0
+        while i=$((i + 1)); [ $i -lt 40 ]; do
+            for next in again back; do
+                lsetup
+                if [ $op = install ]; then set -- install "$LS/new"; else ltool install "$LS/new" || return 1; set -- rollback; fi
+                echo 0 > "$LS/p/count"
+                if CUT_AT=$i ltool "$@"; then
+                    power_lost "$LS/bin" "$LS/etc" "$LS/lib"
+                    if [ $op = install ]; then [ "$(lhas)" = "$LNEW" ] && ltool rollback; fi && [ "$(lhas)" = "$LOLD" ] || { echo "not synced at the end of $op: $(lhas)"; return 1; }
+                    [ $i -gt 5 ] || { echo "only $i steps"; return 1; }
+                    break 2
+                fi
+                power_lost "$LS/bin" "$LS/etc" "$LS/lib"
+                lwhole || { echo "$op cut at step $i left: $(lhas)"; return 1; }
+                left=$(lhas)
+                if [ $next = again ]; then
+                    ltool install "$LS/new" && [ "$(lhas)" = "$LNEW" ] || { echo "installing after $op cut at step $i: $(lhas)"; return 1; }
+                    [ $op = rollback ] || { ltool rollback && [ "$(lhas)" = "$LOLD" ]; } || { echo "rollback after install, cut at step $i, run again: $(lhas)"; return 1; }
+                elif [ "$left" != "$LOLD" ]; then
+                    ltool rollback && [ "$(lhas)" = "$LOLD" ] || { echo "rollback after $op cut at step $i: $(lhas)"; return 1; }
+                fi
+            done
+        done
+    done
+}
+check "update-box-linapple puts in both binaries and its own release lines, or the PC's one, and back" linapple_swap
+check "a power cut at any step of a linapple update or rollback leaves whole files, and either can run again" linapple_power_cut
+
+# tools/update-box-overlay, in a sandbox as above, as root there.
+OS=$KS/ov
+ovl() {
+    bwrap --unshare-all --uid 0 --gid 0 --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/sbin /sbin \
+        --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
+        --bind "$OS/etc" /etc --tmpfs /usr/local --bind "$OS/lib" /usr/local/lib/totalreplay --bind "$OS/new" /new --bind "$OS/p" /p \
+        --ro-bind "$OS/bin" /fakebin --ro-bind "$PW" /power --ro-bind "$PROJECT/tools/update-box-overlay" /t/update-box-overlay \
+        --setenv POWER /p --setenv POWER_DIRS "/etc /usr/local/lib/totalreplay" --setenv CUT_AT "${CUT_AT:-}" \
+        --setenv PATH /power:/fakebin:/usr/bin:/usr/sbin /bin/sh /t/update-box-overlay "$@" >> "$OS/log" 2>&1
+}
+ovsetup() {
+    rm -rf "${OS:?}"; mkdir -p "$OS/etc/x" "$OS/lib" "$OS/new/files/etc/x" "$OS/new/files/etc/y" "$OS/bin" "$OS/p"
+    printf '#!/bin/sh\nexit 0\n' > "$OS/bin/systemctl"; cp "$OS/bin/systemctl" "$OS/bin/udevadm"; chmod +x "$OS/bin/"*
+    echo "root:x:0:0::/:/bin/sh" > "$OS/etc/passwd"; echo "root:x:0:" > "$OS/etc/group"
+    for f in a b; do echo old-$f > "$OS/etc/x/$f"; echo new-$f > "$OS/new/files/etc/x/$f"; done
+    echo old-gone > "$OS/etc/x/gone"; echo new-c > "$OS/new/files/etc/y/c"
+    echo KERNEL=k > "$OS/etc/applereplay-release"; echo old-manifest > "$OS/lib/overlay.sha256"
+    printf '/etc/x/a\n/etc/x/b\n/etc/y/c\n' > "$OS/new/install"; echo /etc/x/gone > "$OS/new/removed"
+    sed 's/^/nextboot /' "$OS/new/install" > "$OS/new/plan"; echo new-manifest > "$OS/new/manifest"; echo now > "$OS/new/stamp"
+    POWER=$OS/p; power_on "$OS/etc" "$OS/lib"
+}
+ovhas() { for f in x/a x/b x/gone y/c applereplay-release; do printf '%s;' "$(cat "$OS/etc/$f" 2>/dev/null | tr '\n' ' ')"; done; cat "$OS/lib/overlay.sha256"; }
+# A rollback leaves the release file's line to update-box (release-merge).
+OBACK='old-a ;old-b ;old-gone ;;KERNEL=k ;old-manifest'
+ONEW='new-a ;new-b ;;new-c ;KERNEL=k OVERLAY_UPDATED="now" ;new-manifest'
+ovback() { [ "$(ovhas | sed 's/ OVERLAY_UPDATED="now"//')" = "$OBACK" ]; }
+overlay_swap() {
+    ovsetup; ovl apply /new && [ "$(ovhas)" = "$ONEW" ] && [ ! -e "$OS/lib/overlay-new" ] && ovl rollback && ovback && ! ovl rollback || { ovhas; cat "$OS/log"; return 1; }
+}
+overlay_power_cut() {
+    for op in apply rollback; do
+        i=0
+        while i=$((i + 1)); [ $i -lt 80 ]; do
+            for next in again back; do
+                ovsetup
+                if [ $op = apply ]; then set -- apply /new; else ovl apply /new || return 1; set -- rollback; fi
+                echo 0 > "$OS/p/count"
+                if CUT_AT=$i ovl "$@"; then
+                    power_lost "$OS/etc" "$OS/lib"
+                    if [ $op = apply ]; then [ "$(ovhas)" = "$ONEW" ] && ovl rollback; fi && ovback || { echo "not synced at the end of $op: $(ovhas)"; return 1; }
+                    [ $i -gt 8 ] || { echo "only $i steps"; return 1; }
+                    break 2
+                fi
+                power_lost "$OS/etc" "$OS/lib"
+                left=$(ovhas)
+                echo "$left" | grep -qxE '(old|new)-a ;(old|new)-b ;(old-gone )?;(new-c )?;KERNEL=k (OVERLAY_UPDATED="now" )?;(old|new)-manifest' || { echo "$op cut at step $i left: $left"; return 1; }
+                if [ $next = again ]; then
+                    ovl apply /new && [ "$(ovhas)" = "$ONEW" ] || { echo "apply after $op cut at step $i: $(ovhas)"; tail -5 "$OS/log"; return 1; }
+                    [ $op = rollback ] || { ovl rollback && ovback; } || { echo "rollback after apply, cut at step $i, run again: $(ovhas)"; return 1; }
+                elif ! ovback; then
+                    ovl rollback && ovback || { echo "rollback after $op cut at step $i: $(ovhas)"; tail -5 "$OS/log"; return 1; }
+                fi
+            done
+        done
+    done
+}
+if command -v bwrap > /dev/null && bwrap --unshare-all --ro-bind / / true 2> /dev/null; then
+    check "update-box-overlay installs, deletes and rolls back" overlay_swap
+    check "a power cut at any step of an overlay update or rollback leaves whole files, and either can run again" overlay_power_cut
+else
+    echo "  skip  the overlay's power cuts (needs bwrap with user namespaces)"
+fi
+
+# tools/update-box-kernel the same way: this is what notices a missing sync.
+kpower() { POWER=$KS/kp POWER_DIRS=$KS/boot PATH=$PW:$PATH BOOT=$KS/boot MOUNT=0 "$KT" "$@" 2>> "$KS/err"; }
+kernel_power_cut() {
+    mkdir -p "$KS/kp"
+    for op in install rollback; do
+        i=0
+        while i=$((i + 1)); [ $i -lt 40 ]; do
+            kswap_setup; POWER=$KS/kp; power_on "$KS/boot"
+            set -- install "$KS/new" "$(sha256sum < "$KS/new/mach_kernel" | cut -d' ' -f1)" "$(sha256sum < "$KS/new/com.apple.Boot.plist" | cut -d' ' -f1)"
+            [ $op = install ] || { kpower "$@" && set -- rollback; } || return 1
+            echo 0 > "$KS/kp/count"
+            if CUT_AT=$i kpower "$@"; then
+                power_lost "$KS/boot"
+                if [ $op = install ]; then kexpect "$NEW_PREV"; else kexpect "$OLD"; fi || return 1
+                break
+            fi
+            power_lost "$KS/boot"
+            klive || { echo "$op cut at step $i"; return 1; }
+            left=$(kstate)
+            if [ -e "$KS/boot/update-box-kernel.swap" ] || [ $op = rollback ]; then
+                [ "$left" = "$OLD" ] || { kswap rollback && kexpect "$OLD"; } || { echo "rollback after $op cut at step $i, which left: $left"; return 1; }
+            fi
+        done
+    done
+}
+check "a power cut at any step of a kernel update or rollback: only synced files count, and rollback still works" kernel_power_cut
 check "LINAPPLE_REF in the environment overrides the pin, as for build.sh" sh -c "
     LINAPPLE_REF=0123456789 '$PROJECT/env/linapple-src' describe | grep -qx 'LINAPPLE_REF=0123456789'"
 

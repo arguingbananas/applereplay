@@ -277,11 +277,13 @@ modules() {
 release_keep() {
     mkdir -p "$(dirname "$KEPT")"
     grep -E "$KLINES" "$RELEASE" > "$KEPT.new" || true
+    sync
     mv "$KEPT.new" "$KEPT"
 }
 release_merge() {  # release_merge FILE REGEX: the release file's REGEX lines replaced by FILE's
     { grep -v -E "$2" "$RELEASE" || true; grep -E "$2" "$1" || true; } > "$RELEASE.new"
     chmod 644 "$RELEASE.new"
+    sync
     mv "$RELEASE.new" "$RELEASE"
 }
 release_write() {  # release_write LINES_FILE: the release file's kernel lines replaced by these

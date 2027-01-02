@@ -132,6 +132,13 @@ upload_kernel_tool() {
     box "sudo install -m 755 /tmp/update-box-kernel.sh $K && rm /tmp/update-box-kernel.sh"
 }
 
+# tools/update-box-linapple, which does the replacing there.
+L=/usr/local/lib/totalreplay/update-box-linapple
+upload_linapple_tool() {
+    box 'cat > /tmp/update-box-linapple.sh' < "$TOOLS/update-box-linapple"
+    box "sudo install -m 755 /tmp/update-box-linapple.sh $L && rm /tmp/update-box-linapple.sh"
+}
+
 # is_buildroot RELEASE: the box runs the Buildroot system (buildroot/), not
 # the Debian image.
 is_buildroot() { case $(echo "$1" | val APPLEREPLAY_SYSTEM) in buildroot-*) return 0 ;; esac; return 1; }
@@ -197,6 +204,7 @@ linapple() {
         echo "LINAPPLE_SDL1_SHA256=$sum1"
         echo "LINAPPLE_UPDATED=\"$when from tree $tree by tools/update-box\""
     } | box 'cat > /tmp/update-box/release-linapple'
+    upload_linapple_tool
     # On the box, in one go: check what arrived, keep what's there now, install,
     # rewrite the release file's linapple lines, restart the kiosk.
     box "set -eu
@@ -205,14 +213,7 @@ linapple() {
         [ \"\$(sha256sum < linapple-sdl1 | cut -d' ' -f1)\" = $sum1 ] || { echo 'linapple-sdl1 arrived damaged' >&2; exit 1; }
         chmod 755 linapple-sdl2 linapple-sdl1
         if ldd linapple-sdl2 linapple-sdl1 | grep 'not found'; then echo 'missing libraries on the box' >&2; exit 1; fi
-        sudo mkdir -p $PREV
-        sudo cp -p /usr/local/bin/linapple-sdl2 /usr/local/bin/linapple-sdl1 /etc/applereplay-release $PREV/
-        grep -v -E '^(LINAPPLE_REF|LINAPPLE_PATCHES|LINAPPLE_SDL2_SHA256|LINAPPLE_SDL1_SHA256|LINAPPLE_UPDATED)=' \
-            /etc/applereplay-release > release-new
-        cat release-linapple >> release-new
-        sudo install -m 755 linapple-sdl2 /usr/local/bin/linapple-sdl2
-        sudo install -m 755 linapple-sdl1 /usr/local/bin/linapple-sdl1
-        sudo install -m 644 release-new /etc/applereplay-release
+        sudo $L install /tmp/update-box
         cd / && rm -rf /tmp/update-box
         sudo pkill -x linapple-sdl2 || true"
     wait_running
@@ -228,13 +229,10 @@ rollback() {
     debian_only
     box "test -f $PREV/linapple-sdl2 && test -f $PREV/applereplay-release" ||
         die "nothing to roll back to on $host"
-    upload_kernel_tool
+    upload_linapple_tool
     # Only the linapple lines go back: what later updates wrote stays.
     box "set -eu
-        sudo install -m 755 $PREV/linapple-sdl2 /usr/local/bin/linapple-sdl2
-        sudo install -m 755 $PREV/linapple-sdl1 /usr/local/bin/linapple-sdl1
-        sudo $K release-merge $PREV/applereplay-release '^LINAPPLE_'
-        sudo rm -rf $PREV
+        sudo $L rollback
         sudo pkill -x linapple-sdl2 || true"
     wait_running
     echo "Rolled $host back to what it ran before the last update"
@@ -473,7 +471,9 @@ packages() {
         sudo apt-get clean
         grep -v '^PACKAGES_UPDATED=' /etc/applereplay-release > /tmp/release-new
         echo 'PACKAGES_UPDATED=\"$when: $n upgraded$swapped by tools/update-box\"' >> /tmp/release-new
-        sudo install -m 644 /tmp/release-new /etc/applereplay-release
+        sudo install -m 644 /tmp/release-new /etc/applereplay-release.new
+        sync
+        sudo mv /etc/applereplay-release.new /etc/applereplay-release
         rm -f /tmp/release-new
         if ldd /usr/local/bin/linapple-sdl2 /usr/local/bin/linapple-sdl1 | grep 'not found'; then
             echo 'linapple is missing libraries after the upgrade' >&2; exit 1

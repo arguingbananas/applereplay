@@ -61,6 +61,8 @@ workflows with actionlint, all run by `tests/static.sh`. Python scripts need
 - Patches to linapple (in `patches/`) are offered under linapple's GPL-2.0;
   everything else is MIT. See the README's License section.
 
+How a release is made is in [docs/RELEASING.md](docs/RELEASING.md).
+
 ## What never goes in the repository
 
 - Files that aren't ours to publish: Apple's boot loader, DummyKext, and the
