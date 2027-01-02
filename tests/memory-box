@@ -1,0 +1,19 @@
+#!/bin/sh
+# One reading of the box's memory every SECONDS, until UNTIL (seconds since
+# 1970): the system's own counts and each program's private memory and open
+# files. Runs on the box as root, for tests/memory.sh:
+#   memory-box SECONDS UNTIL > readings
+# Lines: "TIME UPTIME SYS NAME VALUE" and "TIME UPTIME PROC PID PROGRAM KB FILES".
+set -u
+while [ "$(date +%s)" -lt "$2" ]; do
+    now="$(date +%s) $(cut -d. -f1 /proc/uptime)"
+    awk -v n="$now" '/^(MemAvailable|AnonPages|Shmem|SUnreclaim|KernelStack|PageTables):/ { sub(":", "", $1); print n, "SYS", $1, $2 }' /proc/meminfo
+    for d in /proc/[0-9]*; do
+        p=$(awk '/^Name:/ { n = $2 } /^RssAnon:/ { print n, $2 }' "$d/status" 2>/dev/null)
+        [ -n "$p" ] || continue   # a kernel thread, or gone meanwhile
+        set -- "$1" "$2" "$p" "$d"/fd/*
+        echo "$now PROC ${d#/proc/} $p $(($# - 3))"
+        set -- "$1" "$2"
+    done
+    sleep "$1"
+done
