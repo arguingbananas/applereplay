@@ -1,0 +1,20 @@
+# Drivers the initramfs carries and loads (MODULES=list,
+# conf.d/applereplay-initramfs): what it takes to mount the root partition of a
+# USB stick on any PC, plus a USB keyboard for the rescue shell if that fails.
+# What they depend on comes along. Graphics are in hooks/zz-applereplay-trim.
+#
+# USB controllers: 3.0, 2.0 and the two kinds of 1.1.
+xhci_pci
+ehci_pci
+uhci_hcd
+ohci_pci
+# The stick: USB mass storage (and UAS, for sticks that speak it), as a SCSI disk.
+usb_storage
+uas
+sd_mod
+# The root filesystem; ext4 asks the crypto layer for crc32c when it is mounted.
+ext4
+crc32c_generic
+# A USB keyboard.
+usbhid
+hid_generic

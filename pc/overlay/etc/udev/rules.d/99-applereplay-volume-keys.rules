@@ -1,0 +1,11 @@
+# Anything with keys may have volume keys (a USB keyboard often has them on a
+# second device, some laptops on one of their own), so each gets
+# applereplay-volume-keys@.service for as long as it is there: all but game
+# controllers and the PC's own buttons, which have none.
+ACTION=="remove", GOTO="volume_keys_end"
+SUBSYSTEM!="input", GOTO="volume_keys_end"
+KERNEL!="event*", GOTO="volume_keys_end"
+ENV{ID_INPUT_JOYSTICK}=="1", GOTO="volume_keys_end"
+ATTRS{name}=="Power Button|Sleep Button|Video Bus", GOTO="volume_keys_end"
+ENV{ID_INPUT_KEY}=="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="applereplay-volume-keys@%k.service"
+LABEL="volume_keys_end"

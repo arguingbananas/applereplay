@@ -1,0 +1,9 @@
+[Unit]
+Description=Look at the battery every minute
+# Started by 99-applereplay-battery.rules when a battery appears; a PC without
+# one has nothing to look at.
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s

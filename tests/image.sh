@@ -64,6 +64,8 @@ check "linapple is windowed, at 1.75x unless the session finds a better fit for 
     grep -qx "Screen factor = 1.75" etc/totalreplay/linapple.conf &&
     grep -qx "Fullscreen = 0" etc/totalreplay/linapple.conf'
 check "the joystick is a controller whenever one is plugged in, else the keypad" joystick_setup "$R"
+check "the session reads the game disk into memory, in the background" sh -c "
+    grep -qxF '(cat /var/games/apple2/total-replay.hdv > /dev/null &)' usr/local/lib/totalreplay/xsession"
 check "Caps Lock is on at startup (the session turns X's on; the Apple follows it)" sh -c '
     grep -qx "Caps Lock Mode = 0" etc/totalreplay/linapple.conf &&
     grep -q "^xdotool key Caps_Lock" usr/local/lib/totalreplay/xsession &&
@@ -143,6 +145,7 @@ check "a controller's spare buttons work Total Replay's menu, apart from the rem
     u=etc/systemd/system/applereplay-pad-keys@.service t=etc/triggerhappy/pad-keys.conf
     grep -qx "User=apple" $u && grep -qx "ExecStart=/usr/sbin/thd --triggers /$t /dev/input/%I" $u && grep -qx "BindsTo=dev-input-%i.device" $u &&
     grep -q "ID_INPUT_JOYSTICK.*applereplay-pad-keys@%k.service" etc/udev/rules.d/99-applereplay-pad-keys.rules &&
+    grep -q "^ExecStopPost=.*keyup Left keyup Right keyup Return keyup F2 keyup ctrl$" "$u" &&
     [ -x usr/local/lib/totalreplay/pad-select ] && [ ! -e etc/triggerhappy/triggers.d/pad-keys.conf ] &&
     # Every key pressed and held is let go, and nothing games use is taken.
     [ "$(sed -n "s/ 1 xdotool keydown//p" $t | tr -s " ")" = "$(sed -n "s/ 0 xdotool keyup//p" $t | tr -s " ")" ] &&

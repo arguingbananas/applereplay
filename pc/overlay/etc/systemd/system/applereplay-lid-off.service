@@ -1,0 +1,10 @@
+[Unit]
+Description=Shut down cleanly when the laptop's lid stays closed
+
+[Service]
+ExecStart=/usr/local/sbin/applereplay-lid
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes

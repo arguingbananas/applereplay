@@ -97,10 +97,48 @@ check "a controller's spare buttons work the menu, by a triggerhappy of its own 
     grep -qx "Package: triggerhappy" "$0/var/lib/dpkg/status" && [ -x "$0/usr/local/lib/totalreplay/pad-select" ] && [ -e "$0/etc/triggerhappy/pad-keys.conf" ] &&
     [ -e "$0/etc/systemd/system/applereplay-pad-keys@.service" ] && [ -e "$0/etc/udev/rules.d/99-applereplay-pad-keys.rules" ] &&
     ! grep -qv "^#" "$0/etc/udev/rules.d/60-triggerhappy.rules" && ! find "$0/etc/systemd/system" -name "triggerhappy.*" | grep .' "$R"
+check "a keyboard's volume keys set the volume, by a triggerhappy of its own" sh -c '
+    u="$0/etc/systemd/system/applereplay-volume-keys@.service"
+    grep -q "ID_INPUT_KEY.*applereplay-volume-keys@%k.service" "$0/etc/udev/rules.d/99-applereplay-volume-keys.rules" &&
+    [ -e "$0$(sed -n "s/^ExecStart=.*--triggers \([^ ]*\) .*/\1/p" "$u")" ] && grep -qx "Package: alsa-utils" "$0/var/lib/dpkg/status"' "$R"
+check "a laptop's battery: watched from when its driver finds it, not by a look at the start that can come too early" sh -c '
+    [ -x "$0/usr/local/sbin/applereplay-battery" ] && [ -e "$0/etc/systemd/system/applereplay-battery.service" ] &&
+    grep -q "POWER_SUPPLY_TYPE}==\"Battery\".*SYSTEMD_WANTS}+=\"applereplay-battery.timer\"$" "$0/etc/udev/rules.d/99-applereplay-battery.rules" &&
+    ! grep -q "^Condition" "$0/etc/systemd/system/applereplay-battery.timer"' "$R"
+check "a laptop's lid: watched, and never left to logind, which would sleep" sh -c '
+    [ -x "$0/usr/local/sbin/applereplay-lid" ] && [ -e "$0/etc/triggerhappy/lid.conf" ] && [ -e "$0/etc/systemd/system/applereplay-lid-off.service" ] &&
+    grep -q "Lid Switch.*applereplay-lid@%k.service" "$0/etc/udev/rules.d/99-applereplay-lid.rules" && [ -e "$0/etc/systemd/system/applereplay-lid@.service" ] &&
+    [ "$(grep -c "^HandleLidSwitch.*=ignore$" "$0/etc/systemd/logind.conf.d/applereplay-lid.conf")" = 3 ]' "$R"
 check "the stick's EFI partition: shim, GRUB and its configuration, kernel and initramfs" "$PROJECT/env/run" sh -c '
     i=/work/out/pc/applereplay-pc.img@@1M
     for f in EFI/BOOT/BOOTX64.EFI EFI/BOOT/grubx64.efi vmlinuz initrd.img; do mtype -i $i ::/$f | head -c 4 | grep -q . || { echo "no $f"; exit 1; }; done
     r=$(mtype -i $i ::/EFI/debian/grub.cfg | sed -n "s/.*root=PARTUUID=\([^ ]*\).*/\1/p") && [ -n "$r" ] && sgdisk -i 2 /work/out/pc/applereplay-pc.img | grep -qi "unique GUID: $r"'
+# An old BIOS reads it slowly (pc/overlay/etc/initramfs-tools). It is
+# several cpio archives one after the other, the last one compressed.
+check "a small initramfs: a USB stick's drivers, Intel's graphics, both makers' processor fixes" "$PROJECT/env/run" sh -c '
+    f=/work/out/pc/boot/initrd.img; s=$(wc -c < $f); [ "$s" -lt 30000000 ] || { echo "$s bytes"; exit 1; }
+    python3 -I - $f <<"P"
+import subprocess, sys
+def names(d):
+    pos = 0
+    while pos < len(d):
+        if d[pos:pos + 4] == b"\x28\xb5\x2f\xfd":
+            yield from names(subprocess.run(["zstd", "-dcq"], input=d[pos:], stdout=subprocess.PIPE, check=True).stdout)
+            return
+        if d[pos:pos + 6] != b"070701":     # padding between archives
+            pos += 4
+            continue
+        size, length = (int(d[pos + at:pos + at + 8], 16) for at in (54, 94))
+        yield d[pos + 110:pos + 109 + length].decode()
+        pos = (pos + 110 + length + 3) // 4 * 4
+        pos = (pos + size + 3) // 4 * 4
+have = list(names(open(sys.argv[1], "rb").read()))
+drivers = "xhci-pci ehci-pci uhci-hcd ohci-pci usb-storage uas sd_mod ext4 crc32c_generic usbhid hid-generic i915 bochs"
+need = ["GenuineIntel.bin", "AuthenticAMD.bin", "firmware/i915/", "plymouth/renderers/drm.so", "/applereplay.script"] + ["/%s.ko" % m for m in drivers.split()]
+bad = ["no " + n for n in need if not any(n in h for h in have)]
+bad += [h for h in have if any(n in h for n in ("/amdgpu", "/nouveau", "/btrfs", "hwdb.bin", "/fonts/"))]
+if bad: sys.exit("\n".join(bad[:10]))
+P'
 
 # The first sector's code and the BIOS boot partition, as GRUB's own files have
 # them but for the places bios-boot fills in; and after the image is on a larger
@@ -159,6 +197,7 @@ check "X uses the kernel's graphics driver, and linapple the largest factor for 
     grep -q "modeset" /home/apple/.local/share/xorg/Xorg.0.log /var/log/Xorg.0.log 2>/dev/null &&
     s=$(tr , " " < /sys/class/graphics/fb0/virtual_size) && f=$(/usr/local/lib/totalreplay/screen-factor $s) &&
     journalctl -b -t screen-factor --no-pager | grep -q "factor $f\$"'
+check "without a battery, nothing watches one" vm '! systemctl -q is-active applereplay-battery.timer'
 check "it draws 60 frames a second" vm 'sudo fps 10 | grep -qE "median (59|6[01])"'
 check "the firewall is loaded, and only SSH and mDNS listen" vm '
     sudo nft list ruleset | grep -q "hook input.*policy drop" &&
@@ -197,10 +236,21 @@ check "it boots where a reboot starts it again" up 0 1 || return 1
 check "an image just built is up to date: linapple, files, kernel" sh -c '
     for c in linapple "overlay --check" "kernel --check"; do "$0" $c applereplay-pc.local | tee /dev/stderr | grep -q "up to date" || exit 1; done' "$PROJECT/tools/update-box"
 check "update-box packages --check works" ub packages --check
+named() { # NAME: everything that says the PC's name says this one
+    vm '[ "$(hostname)" = '"$1"' ] && grep -q "^127.0.1.1[[:space:]]*'"$1"'\$" /etc/hosts && grep -q "apple@'"$1"'.local" /etc/issue &&
+        [ "$(busctl call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn)" = "s \"'"$1"'.local\"" ]'
+}
+new_name() {
+    ub name den-pc && named den-pc || return 1
+    i=0; until vm 'pidof linapple-sdl2 && DISPLAY=:0 xdotool getmouselocation' || [ $i -ge 20 ]; do sleep 1; i=$((i + 1)); done
+    [ $i -lt 20 ] && ub overlay --check | tee /dev/stderr | grep -q "up to date"
+}
+check "update-box name gives it a name of its own, Total Replay comes back, and overlay leaves the name alone" new_name
 check "update-box sees changed and missing files" behind
 check "and puts them back" sh -c '"$0" overlay applereplay-pc.local && "$0" overlay --check applereplay-pc.local | grep -q "up to date"' "$PROJECT/tools/update-box"
 check "update-box kernel starts it with the new initramfs, saves kept" new_kernel_files
 check "and its rollback with the one before" sh -c '"$0" kernel --rollback applereplay-pc.local' "$PROJECT/tools/update-box" && check "which is the image's own" sh -c '[ "$1" = "initrd /initrd.img" ]' sh "$(starts)"
+check "its own name outlasts updates and restarts" named den-pc
 check "no service failed after all that" vm '! systemctl --failed --plain --no-legend | grep .'
 check "it switches off" off
 

@@ -67,8 +67,9 @@ started it normally, and it hasn't happened again.
   Tried and working together: a powered USB 2.0 hub, a USB 3.0 stick, an
   Apple USB keyboard from a 2006 iMac and a wired Xbox 360 controller.
 - Optional: a wired Xbox 360 controller on the hub, for games that used the
-  Apple II's joystick. It is the only wired kind tried; other USB controllers
-  that Linux supports may work too. Its spare buttons work the menu.
+  Apple II's joystick. A wired Xbox One one (PowerA) works on the 64-bit PC
+  version; other USB controllers that Linux supports may work too. Its spare
+  buttons work the menu.
 - Optional: a USB Bluetooth adapter on the hub, for a wireless controller
   (the Apple TV has no Bluetooth of its own). Tried: an Xbox One S controller
   (the kind with a micro-USB port) with an old Broadcom Bluetooth 2.1 adapter.

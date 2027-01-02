@@ -1,0 +1,32 @@
+[Unit]
+Description=The volume keys of the keyboard %I
+# Comes and goes with the keyboard
+# (/etc/udev/rules.d/99-applereplay-volume-keys.rules).
+BindsTo=dev-input-%i.device
+After=dev-input-%i.device
+
+[Service]
+# As apple, who may read input devices and set the volume, and whose
+# ~/.asoundrc names the sound card.
+User=apple
+ExecStart=/usr/sbin/thd --triggers /etc/triggerhappy/volume-keys.conf /dev/input/%I
+# It logs every press and repeat.
+LogLevelMax=notice
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

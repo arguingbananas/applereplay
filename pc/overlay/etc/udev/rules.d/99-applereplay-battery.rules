@@ -1,0 +1,4 @@
+# A laptop's battery: watch it (applereplay-battery.timer) from when its driver
+# has found it, which can be after the other timers have started. A
+# controller's or a mouse's battery (scope Device) is not the PC's.
+ACTION!="remove", SUBSYSTEM=="power_supply", ENV{POWER_SUPPLY_TYPE}=="Battery", ENV{POWER_SUPPLY_SCOPE}!="Device", TAG+="systemd", ENV{SYSTEMD_WANTS}+="applereplay-battery.timer"

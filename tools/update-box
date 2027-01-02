@@ -56,6 +56,9 @@
 #                                      its packages bring Debian's new kernels;
 #                                      this starts the PC on the newest one, with
 #                                      pc/grub.cfg's boot flags, and reboots it
+#   tools/update-box name NAME host    give this PC a name of its own on the
+#                                      network (NAME.local), so that several can
+#                                      be on at once; restarts Total Replay
 #   tools/update-box wifi [host]       set the Wi-Fi network (asks for its name
 #                                      and password here; only a hashed key
 #                                      goes to the box) and join it
@@ -93,6 +96,11 @@ overlay:--rollback | totalreplay:--rollback | kernel:--rollback | system:--rollb
 wifi:--check) check_only=1; shift ;;
 wifi:--off) wifi_off=1; shift ;;
 esac
+new_name=
+if [ "$cmd" = name ]; then
+    [ $# -eq 2 ] || { echo "usage: tools/update-box name NAME host (as in: name den-pc applereplay-pc.local)" >&2; exit 2; }
+    new_name=$1; shift
+fi
 host=${1:-apple@applereplay.local}
 case $host in *@* | *box) ;; *.*) host=apple@$host ;; esac   # applereplay-pc.local
 PREV=/usr/local/lib/totalreplay/previous
@@ -101,7 +109,7 @@ die() { echo "update-box: $*" >&2; exit 1; }
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 2; }
 # The usage needs no key, so it comes before the key checks.
 case $cmd in
-status | wifi | pad | kernel | system | linapple | rollback | packages | overlay | totalreplay) ;;
+status | name | wifi | pad | kernel | system | linapple | rollback | packages | overlay | totalreplay) ;;
 *) usage ;;
 esac
 # UPDATE_BOX_SSH: a command to run instead of ssh (tests/update-box.sh plays
@@ -110,11 +118,21 @@ esac
     die "no out/ssh/totalreplay_ed25519 (the box's key; made by ./build.sh)"
 # A key with a passphrase must be in ssh-agent (env/box-key says how).
 [ -n "${UPDATE_BOX_SSH:-}" ] || BOX_KEY=$OUT/ssh/totalreplay_ed25519 "$PROJECT/env/box-key" || exit 1
+# The host keys every image built here gets are known under any .local name, so
+# a PC given a new one (see name) isn't a stranger. Keys already in the user's
+# known_hosts count as before.
+if [ -z "${UPDATE_BOX_SSH:-}" ]; then
+    mkdir -p "$OUT/test"
+    for k in "$OUT"/hostkeys/etc/ssh/ssh_host_*_key.pub; do
+        [ ! -f "$k" ] || echo "*.local $(cut -d' ' -f1,2 "$k")"
+    done > "$OUT/test/update-box-known"
+fi
 # Fail in seconds, not minutes, if the box is off or stops answering.
 box() {
     if [ -n "${UPDATE_BOX_SSH:-}" ]; then "$UPDATE_BOX_SSH" "$host" "$@"; return; fi
     ssh -i "$OUT/ssh/totalreplay_ed25519" -o ConnectTimeout=10 -o ServerAliveInterval=5 \
-        -o ServerAliveCountMax=3 -o BatchMode=yes "$host" "$@"
+        -o ServerAliveCountMax=3 -o BatchMode=yes \
+        -o "GlobalKnownHostsFile=\"$OUT/test/update-box-known\" /etc/ssh/ssh_known_hosts" "$host" "$@"
 }
 
 # One value from a release file on stdin.
@@ -379,6 +397,11 @@ swaps() {
 # swap_words PAIRS: "OLD replaced by NEW, NEW added", for people.
 swap_words() { echo "$1" | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), ($1 == "+" ? $2 " added" : $1 " replaced by " $2) }'; }
 SW=/usr/local/lib/totalreplay/update-box-swap
+pad_reboot_note() { # SWAPS
+    # btusb, loaded already if the adapter was plugged in, takes its setting
+    # (modprobe.d) only when it is loaded.
+    ! echo "$1" | grep -qx '+ bluez' || echo "Before pairing a wireless controller, reboot: ssh in and run sudo reboot"
+}
 # swap_reboot: the reboot a swap needs. The box may come back with another
 # address (1.0.2's dhcpcd sends a client ID where dhclient didn't, and the
 # router gave Apple Replay a new address once), so a host given by address
@@ -594,6 +617,9 @@ packages() {
             die "the swap failed on $host (see above); run tools/update-box packages again: it reboots the box if the old package went"
         # A package only added leaves nothing old running: no reboot.
         ! echo "$pending" | grep -qv '^+ ' || owed=1
+        # Said at once, as well as at the end: if the upgrade below fails, the
+        # next run has nothing left to add, and wouldn't say it.
+        [ -n "$owed" ] || pad_reboot_note "$pending"
     fi
 
     echo "Upgrading (the game slows down while dpkg works)..."
@@ -625,11 +651,7 @@ packages() {
     if [ -z "$owed" ] && echo "$plan" | grep -q -E '^(libc6|libc-bin|systemd|libsystemd0|udev|dbus|openssh-server|libssl3|xserver-xorg-core|libsdl2-2.0-0) '; then
         echo "A reboot is advisable (libc, systemd, OpenSSH, OpenSSL, X or SDL was upgraded): ssh in and run sudo reboot"
     fi
-    if [ -z "$owed" ] && echo "$pending" | grep -qx '+ bluez'; then
-        # btusb, loaded already if the adapter was plugged in, takes its
-        # setting (modprobe.d) only when it is loaded.
-        echo "Before pairing a wireless controller, reboot: ssh in and run sudo reboot"
-    fi
+    [ -n "$owed" ] || pad_reboot_note "$pending"
     if [ -n "$owed" ]; then
         # The old package's programs keep running until a reboot, and an ifup
         # or ifdown meanwhile (tools/update-box wifi) would start the new one
@@ -651,10 +673,11 @@ packages() {
 overlay_actions() {
     case $1 in
     /usr/local/lib/totalreplay/sound-output) echo "kiosk $1" ;;
-    /etc/initramfs-tools/* | /etc/plymouth/* | /usr/share/plymouth/*) echo "mach_kernel $1" ;;
+    /etc/initramfs-tools/* | /etc/default/*-microcode | /etc/plymouth/* | /usr/share/plymouth/*) echo "mach_kernel $1" ;;
     /usr/local/lib/totalreplay/remote-hold | /usr/local/lib/totalreplay/pad-select | /usr/local/sbin/applereplay-pad-pair) echo "none $1" ;;
     /usr/local/lib/totalreplay/* | /usr/local/bin/totalreplay-kiosk | /etc/X11/* | /etc/asound.conf) echo "kiosk $1" ;;
     /etc/triggerhappy/pad-keys.conf) echo "none $1" ;;   # when a controller next connects
+    /etc/triggerhappy/volume-keys.conf | /etc/triggerhappy/lid.conf) echo "nextboot $1" ;;   # the PC version's
     /etc/triggerhappy/*) echo "triggerhappy $1" ;;
     /etc/systemd/system/triggerhappy.service.d/*) echo "daemon-reload $1"; echo "triggerhappy $1" ;;
     /etc/udev/rules.d/*triggerhappy*) echo "udev $1"; echo "triggerhappy $1" ;;
@@ -706,6 +729,13 @@ overlay_manifest() {
     done
 }
 
+# good_name NAME: a name a PC can have on the network. Not the Apple TV's, and
+# only what may stand in a host name (it goes into files and commands).
+good_name() {
+    case $1 in '' | -* | *- | *[!a-z0-9-]* | applereplay) return 1 ;; esac
+    [ ${#1} -le 63 ]
+}
+
 # overlay_compare: overlay/ against the box, into $W: install (changed or
 # missing on the box) and removed (gone from overlay/ since the box's
 # manifest), one path per line.
@@ -716,6 +746,11 @@ overlay_compare() {
     if [ -n "$pc" ]; then   # as pc/build.sh puts it together
         OVDIR=$PROJECT/out/test/update-box-overlay-pc
         "$PROJECT/pc/stage-overlay" "$OVDIR" || die "couldn't put the PC's files together"
+        # A PC given its own name keeps it (see name).
+        own=$(box cat /etc/hostname) || die "can't read $host's name"
+        if [ "$own" != applereplay-pc ] && good_name "$own"; then
+            sed -i "s/applereplay-pc/$own/" "$OVDIR/etc/hostname" "$OVDIR/etc/hosts" "$OVDIR/etc/issue"
+        fi
     fi
     overlay_manifest > "$W/manifest"
     # The box's versions of the same paths (root reads them: some are 0600),
@@ -1501,6 +1536,22 @@ wifi() {
     box "sudo $W status"
 }
 
+# A name of its own for a PC: every PC image starts as applereplay-pc, and two
+# of them on one network can't both answer to that.
+name() {
+    good_name "$new_name" ||
+        die "'$new_name' can't be a PC's name: small letters, digits and hyphens (not at either end), at most 63, and not applereplay, the Apple TV's"
+    box true || die "can't reach $host"
+    debian_only
+    [ -n "$pc" ] || die "$host isn't the 64-bit PC version; the Apple TV is always applereplay"
+    out=$(box "sudo sh -s $new_name" < "$TOOLS/update-box-name") || die "naming $host failed; run this again"
+    got=$(echo "$out" | sed -n 's/^NAME //p')
+    [ "$got" = "$new_name.local" ] ||
+        die "the PC is named $new_name, but answers as ${got:-(unknown)}: is another one on the network called that? Give one of them another name"
+    echo "$host is now $new_name.local. Use that name from now on, as in: tools/update-box status $new_name.local"
+    echo "(A newly written stick starts as applereplay-pc again.)"
+}
+
 # A wireless controller (overlay/usr/local/sbin/applereplay-pad-pair, which
 # also looks for one when the Bluetooth adapter is plugged in).
 pad() {
@@ -1513,6 +1564,7 @@ pad() {
 
 case $cmd in
 status) status ;;
+name) name ;;
 wifi) wifi ;;
 pad) pad ;;
 kernel) kernel ;;

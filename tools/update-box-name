@@ -1,0 +1,31 @@
+#!/bin/sh
+# The PC's side of `tools/update-box name`, run there as root (on stdin of
+# sh -s): gives this PC a name of its own on the network, so that several can
+# be on at once. The name is in three files: /etc/issue (what the login screen
+# says), /etc/hosts and /etc/hostname, written last, so that running it again
+# finishes one that was cut off. ROOT and RUN=0 are for tests/update-box.sh.
+set -eu
+new=$1
+ROOT=${ROOT:-}
+old=$(cat "$ROOT/etc/hostname")
+put() {  # put FILE: stdin in its place, whole or not at all
+    cat > "$ROOT$1.new"
+    chmod 644 "$ROOT$1.new"
+    sync "$ROOT$1.new"
+    mv "$ROOT$1.new" "$ROOT$1"
+}
+sed "s/apple@[a-z0-9-]*\.local/apple@$new.local/" "$ROOT/etc/issue" | put /etc/issue
+sed "s/^\(127\.0\.1\.1[[:space:]]*\).*/\1$new/" "$ROOT/etc/hosts" | put /etc/hosts
+echo "$new" | put /etc/hostname
+sync
+[ "${RUN:-1}" = 1 ] || exit 0
+hostname "$new"
+systemctl restart avahi-daemon
+# X's permissions are tied to the name: a new session, or nothing could draw.
+[ "$old" = "$new" ] || systemctl restart getty@tty1
+# What the network ended up with: avahi adds -2 when another has the name.
+i=0
+until [ "$(busctl call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetState 2>/dev/null)" = "i 2" ] || [ $i -ge 15 ]; do
+    sleep 1; i=$((i + 1))
+done
+busctl call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn | sed 's/^s "\(.*\)"$/NAME \1/'

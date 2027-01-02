@@ -1,0 +1,7 @@
+# Only the drivers in /etc/initramfs-tools/modules and the hook beside it, not
+# Debian's default "most". The firmware reads the kernel and initramfs from
+# the stick, slowly on an older PC: 32 MB instead of 95 made a ThinkPad T61's
+# start about 7 seconds shorter. Everything else loads from the root filesystem.
+MODULES=list
+COMPRESSLEVEL=19
+RESUME=none
