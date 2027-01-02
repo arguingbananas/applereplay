@@ -236,10 +236,21 @@ check "it boots where a reboot starts it again" up 0 1 || return 1
 check "an image just built is up to date: linapple, files, kernel" sh -c '
     for c in linapple "overlay --check" "kernel --check"; do "$0" $c applereplay-pc.local | tee /dev/stderr | grep -q "up to date" || exit 1; done' "$PROJECT/tools/update-box"
 check "update-box packages --check works" ub packages --check
+named() { # NAME: everything that says the PC's name says this one
+    vm '[ "$(hostname)" = '"$1"' ] && grep -q "^127.0.1.1[[:space:]]*'"$1"'\$" /etc/hosts && grep -q "apple@'"$1"'.local" /etc/issue &&
+        [ "$(busctl call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn)" = "s \"'"$1"'.local\"" ]'
+}
+new_name() {
+    ub name den-pc && named den-pc || return 1
+    i=0; until vm 'pidof linapple-sdl2 && DISPLAY=:0 xdotool getmouselocation' || [ $i -ge 20 ]; do sleep 1; i=$((i + 1)); done
+    [ $i -lt 20 ] && ub overlay --check | tee /dev/stderr | grep -q "up to date"
+}
+check "update-box name gives it a name of its own, Total Replay comes back, and overlay leaves the name alone" new_name
 check "update-box sees changed and missing files" behind
 check "and puts them back" sh -c '"$0" overlay applereplay-pc.local && "$0" overlay --check applereplay-pc.local | grep -q "up to date"' "$PROJECT/tools/update-box"
 check "update-box kernel starts it with the new initramfs, saves kept" new_kernel_files
 check "and its rollback with the one before" sh -c '"$0" kernel --rollback applereplay-pc.local' "$PROJECT/tools/update-box" && check "which is the image's own" sh -c '[ "$1" = "initrd /initrd.img" ]' sh "$(starts)"
+check "its own name outlasts updates and restarts" named den-pc
 check "no service failed after all that" vm '! systemctl --failed --plain --no-legend | grep .'
 check "it switches off" off
 

@@ -37,7 +37,7 @@ BIOS (in QEMU it works).
 | Sound | the one HDMI output | the output whose TV says it takes sound (`sound-output`) |
 | Boot picture | the logo, still | its own, moving: `pc/splash-animation.script` |
 | Remote | the Apple Remote | none: keyboard or game controller, which works the menu too |
-| Name on the network | applereplay.local | applereplay-pc.local |
+| Name on the network | applereplay.local | applereplay-pc.local, or one you give it (below) |
 | Switching off | pull the plug when it says so | the power button |
 
 linapple (pin and patches), Total Replay, the session, Wi-Fi,
@@ -74,6 +74,18 @@ the PC's own system starts in legacy mode. On a PC that has no UEFI, or only
 lists the stick the older way, take that entry: it starts from there too. The
 screen can stay black for a while there, as the BIOS reads about 95 MB from the
 stick, slowly on some.
+
+## More than one PC
+
+Every stick starts as `applereplay-pc`, and two PCs on one network can't both
+answer to that. Give each its own name, with only that one switched on:
+
+```sh
+tools/update-box name den-pc applereplay-pc.local    # from now on den-pc.local
+```
+
+Small letters, digits and hyphens. Total Replay restarts once; updates keep the
+name, and a newly written stick needs it again, like Wi-Fi.
 
 ## Security fixes
 

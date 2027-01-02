@@ -137,3 +137,35 @@ check "a kept kernel that has gone bad on the stick is written again" kept_gone_
 check "a full stick changes nothing" full
 check "it refuses a stick, kernel or flags that aren't right" refuses
 check "the firmware is asked to start the same stick again, once" bootnext
+
+# tools/update-box name: the PC's side on files standing in for its /etc, and
+# the build host's side against an ssh that only notes it was called.
+N=$PROJECT/tools/update-box-name
+etc() { rm -rf "$T/pc"; mkdir -p "$T/pc/etc"; cp "$PROJECT/pc/overlay/etc/hostname" "$PROJECT/pc/overlay/etc/hosts" "$PROJECT/pc/overlay/etc/issue" "$T/pc/etc/"; }
+give() { ROOT=$T/pc RUN=0 sh -s "$1" < "$N"; }
+is_named() { # as tools/update-box overlay writes them for a PC of that name
+    for f in hostname hosts issue; do
+        sed "s/applereplay-pc/$1/" "$PROJECT/pc/overlay/etc/$f" | cmp - "$T/pc/etc/$f" || return 1
+    done
+    [ "$(find "$T/pc/etc" -type f | wc -l)" = 3 ]
+}
+names() {
+    etc; give den-pc && is_named den-pc && give den-pc && is_named den-pc && give laptop2 && is_named laptop2 && give applereplay-pc && is_named applereplay-pc
+}
+name_cut() { # cut off after the second file: running it again finishes
+    etc; give den-pc && cp "$PROJECT/pc/overlay/etc/hostname" "$T/pc/etc/hostname" && give den-pc && is_named den-pc
+}
+printf '#!/bin/sh\necho "$*" >> "%s/asked"\ncase $* in *applereplay-release*) echo TARGET=atv ;; esac\n' "$T" > "$T/ssh-pc"; chmod +x "$T/ssh-pc"
+bad_names() {
+    for n in '' applereplay Den den.pc 'den pc' 'x;reboot' "x'" -den den- den_pc "$(printf 'a%.0s' $(seq 64))"; do
+        rm -f "$T/asked"
+        ! UPDATE_BOX_SSH=$T/ssh-pc "$PROJECT/tools/update-box" name "$n" a-box 2> "$T/log" && grep -q "can't be a PC's name" "$T/log" && [ ! -e "$T/asked" ] || { echo "'$n'"; cat "$T/log"; return 1; }
+    done
+}
+name_not_atv() {
+    ! UPDATE_BOX_SSH=$T/ssh-pc "$PROJECT/tools/update-box" name den-pc a-box 2> "$T/log" && grep -q "isn't the 64-bit PC" "$T/log" && ! grep -q sudo "$T/asked"
+}
+check "a PC's new name goes into all three files, as an overlay update would write them, and can change again" names
+check "a naming cut off halfway is finished by the next" name_cut
+check "update-box name refuses what can't be a name, before asking the PC anything" bad_names
+check "update-box name leaves the Apple TV alone" name_not_atv
